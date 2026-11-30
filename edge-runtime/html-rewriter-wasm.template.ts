@@ -1,4 +1,5 @@
-import { decode as base64Decode } from './vendor/deno.land/std@0.175.0/encoding/base64.ts'
+import { Buffer } from 'node:buffer'
+
 import { init as htmlRewriterInit } from './vendor/deno.land/x/htmlrewriter@v1.0.0/src/index.ts'
 
 let wasmGzipBase64: string | null = '__HTML_REWRITER_WASM_GZIP_BASE64__'
@@ -16,7 +17,7 @@ export async function initHtmlRewriter(): Promise<void> {
   if (initialized || !wasmGzipBase64) {
     return
   }
-  const compressed = base64Decode(wasmGzipBase64)
+  const compressed = Buffer.from(wasmGzipBase64, 'base64')
   const wasmBuffer = await decompress(compressed)
   await htmlRewriterInit({ module_or_path: wasmBuffer })
   wasmGzipBase64 = null

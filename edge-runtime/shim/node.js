@@ -18,4 +18,6 @@ if (typeof Buffer === 'undefined') {
 }
 
 // needed for path.relative and path.resolve to work
-Deno.cwd = () => ''
+if (typeof Deno !== 'undefined') {
+  Deno.cwd = () => ''
+}
