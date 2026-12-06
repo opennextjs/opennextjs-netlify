@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.16.10](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.9...v5.16.10) (2026-11-30)
+
+
+### Bug Fixes
+
+* restore server-timing header for x-next-debug-logging requests ([#3637](https://github.com/opennextjs/opennextjs-netlify/issues/3637)) ([95828dd](https://github.com/opennextjs/opennextjs-netlify/commit/95828ddaba79b5e374b7831ef7ff05dbf37cf7ef))
+
 ## [5.16.9](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.8...v5.16.9) (2026-11-23)
 
 

@@ -1,4 +1,6 @@
 import type { Context } from '@netlify/edge-functions'
+import process from 'node:process'
+
 import {
   HTMLRewriter,
   type TextChunk,
@@ -14,7 +16,7 @@ import {
   isMiddlewareResponse,
   mergeMiddlewareCookies,
 } from './middleware.ts'
-import { RequestData } from './next-request.ts'
+import type { RequestData } from './next-request.ts'
 import {
   addBasePath,
   normalizeDataUrl,
@@ -88,7 +90,7 @@ export const buildResponse = async ({
 
     if (response.dataTransforms.length > 0 || response.elementHandlers.length > 0) {
       // Log when HTMLRewriter code path is triggered (controlled by NETLIFY_LOG_HTML_REWRITER env var at runtime)
-      if (Deno.env.get('NETLIFY_LOG_HTML_REWRITER') === 'true') {
+      if (process.env.NETLIFY_LOG_HTML_REWRITER === 'true') {
         logger
           .withFields({
             dataTransforms_count: response.dataTransforms.length,

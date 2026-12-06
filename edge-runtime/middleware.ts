@@ -7,8 +7,8 @@ import { InternalHeaders } from './lib/headers.ts'
 import { REQUEST_META_HEADER } from './lib/private-request-meta.ts'
 import { logger, LogLevel } from './lib/logging.ts'
 import { removeInternalCookieHeader } from './lib/middleware.ts'
-import { buildNextRequest, localizeRequest, RequestData } from './lib/next-request.ts'
-import { buildResponse, FetchEventResult } from './lib/response.ts'
+import { buildNextRequest, localizeRequest, type RequestData } from './lib/next-request.ts'
+import { buildResponse, type FetchEventResult } from './lib/response.ts'
 import { isDataPath } from './lib/util.ts'
 import {
   getMiddlewareRouteMatcher,
