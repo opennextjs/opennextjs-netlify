@@ -64,6 +64,10 @@ const getResponse = (request: NextRequest) => {
     })
   }
 
+  if (url.pathname === '/json/') {
+    return NextResponse.json({ from: 'middleware' })
+  }
+
   if (url.pathname === '/') {
     url.pathname = '/ssg/first'
     return NextResponse.rewrite(url)

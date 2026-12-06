@@ -813,6 +813,37 @@ for (const {
         })
       }
 
+      for (const [label, url, headers] of [
+        ['page request', '/json/', {}],
+        [
+          'data request with x-nextjs-data header',
+          '/_next/data/build-id/json.json',
+          { 'x-nextjs-data': '1' },
+        ],
+        ['data request without x-nextjs-data header', '/_next/data/build-id/json.json', {}],
+      ] as const) {
+        test<FixtureTestContext>(`should return response produced by middleware for ${label} without calling origin`, async (ctx) => {
+          await createFixture('middleware-pages', ctx)
+          await runPlugin(ctx, runPluginConstants)
+          let originCalls = 0
+          const origin = await LocalServer.run(async (req, res) => {
+            originCalls++
+            res.write(JSON.stringify({ from: 'origin' }))
+            res.end()
+          })
+          ctx.cleanup?.push(() => origin.stop())
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            headers,
+            origin,
+            url,
+          })
+          expect(response.status).toBe(200)
+          expect(await response.json()).toEqual({ from: 'middleware' })
+          expect(originCalls).toBe(0)
+        })
+      }
+
       test<FixtureTestContext>('middleware should leave non-data requests untouched', async (ctx) => {
         await createFixture('middleware-pages', ctx)
         await runPlugin(ctx, runPluginConstants)
