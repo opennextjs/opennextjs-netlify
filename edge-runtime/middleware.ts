@@ -42,7 +42,7 @@ export async function handleMiddleware(
 
   // `next start` marks /_next/data requests as data requests even without the header, do the same.
   // Decided once here, because middleware can replace request headers before buildResponse runs.
-  const isDataRequest =
+  const isDataReq =
     request.headers.has('x-nextjs-data') ||
     isDataPath(url.pathname, (nextConfig as RequestData['nextConfig'])?.basePath)
 
@@ -72,7 +72,7 @@ export async function handleMiddleware(
   }
 
   const nextRequest = buildNextRequest(request, context, nextConfig)
-  if (isDataRequest) {
+  if (isDataReq) {
     // Only middleware sees the header. The request forwarded to the origin keeps the client's
     // headers, so the origin handles it the same way as before.
     nextRequest.headers['x-nextjs-data'] = '1'
@@ -85,7 +85,7 @@ export async function handleMiddleware(
       request,
       result,
       nextConfig,
-      isDataRequest,
+      isDataReq,
     })
 
     // only after buildResponse, which reads the header to forward the cookies to the origin

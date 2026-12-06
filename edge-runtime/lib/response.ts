@@ -38,7 +38,7 @@ interface BuildResponseOptions {
   request: Request
   result: FetchEventResult
   nextConfig?: RequestData['nextConfig']
-  isDataRequest: boolean
+  isDataReq: boolean
 }
 
 export const buildResponse = async ({
@@ -47,7 +47,7 @@ export const buildResponse = async ({
   request,
   result,
   nextConfig,
-  isDataRequest,
+  isDataReq,
 }: BuildResponseOptions): Promise<Response | void> => {
   logger
     .withFields({ is_nextresponse_next: result.response.headers.has('x-middleware-next') })
@@ -153,7 +153,6 @@ export const buildResponse = async ({
   let nextRedirect = edgeResponse.headers.get('x-nextjs-redirect')
 
   // Data requests (i.e. requests for /_next/data ) need special handling
-  const isDataReq = isDataRequest
   // Data requests need to be normalized to the route path, but only when middleware let the request
   // continue (`NextResponse.next()`, which is also what Next.js uses when middleware returns
   // nothing). Any other response produced by middleware is the final response, like in
