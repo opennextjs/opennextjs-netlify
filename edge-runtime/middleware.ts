@@ -45,9 +45,6 @@ export async function handleMiddleware(
   const isDataRequest =
     request.headers.has('x-nextjs-data') ||
     isDataPath(url.pathname, (nextConfig as RequestData['nextConfig'])?.basePath)
-  if (isDataRequest) {
-    request.headers.set('x-nextjs-data', '1')
-  }
 
   const reqLogger = logger
     .withLogLevel(
@@ -75,6 +72,11 @@ export async function handleMiddleware(
   }
 
   const nextRequest = buildNextRequest(request, context, nextConfig)
+  if (isDataRequest) {
+    // Only middleware sees the header. The request forwarded to the origin keeps the client's
+    // headers, so the origin handles it the same way as before.
+    nextRequest.headers['x-nextjs-data'] = '1'
+  }
   try {
     const result = await nextHandler({ request: nextRequest })
     const response = await buildResponse({
