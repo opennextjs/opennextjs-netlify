@@ -667,10 +667,12 @@ for (const {
 
         ctx.cleanup?.push(() => origin.stop())
 
+        // like `next start`, a /_next/data request is a data request even without the header, so the
+        // redirect is left to the client router
         expect(response.status).toBe(307)
-        expect(response.headers.get('location'), 'added a location header').toBeTypeOf('string')
+        expect(response.headers.get('location'), 'no location header').toBeNull()
         expect(
-          new URL(response.headers.get('location') as string, 'http://n').pathname,
+          new URL(response.headers.get('x-nextjs-redirect') as string, 'http://n').pathname,
           'redirected to the correct path',
         ).toEqual('/other')
         expect(response.headers.get('x-header-from-redirect'), 'hello').toBe('hello')
@@ -692,10 +694,12 @@ for (const {
 
         ctx.cleanup?.push(() => origin.stop())
 
+        // like `next start`, a /_next/data request is a data request even without the header, so the
+        // redirect is left to the client router
         expect(response.status).toBe(307)
-        expect(response.headers.get('location'), 'added a location header').toBeTypeOf('string')
+        expect(response.headers.get('location'), 'no location header').toBeNull()
         expect(
-          new URL(response.headers.get('location') as string, 'http://n').pathname,
+          new URL(response.headers.get('x-nextjs-redirect') as string, 'http://n').pathname,
           'redirected to the correct path',
         ).toEqual('/other')
         expect(response.headers.get('x-header-from-redirect'), 'hello').toBe('hello')
@@ -758,6 +762,90 @@ for (const {
         expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
       })
 
+      test<FixtureTestContext>('middleware should rewrite data requests without x-nextjs-data header to data route', async (ctx) => {
+        // The rewrite target is the cache key, so routing this to the page would cache JSON as HTML.
+        await createFixture('middleware-pages', ctx)
+        await runPlugin(ctx, runPluginConstants)
+        const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
+          res.write(
+            JSON.stringify({
+              url: req.url,
+              headers: req.headers,
+            }),
+          )
+          res.end()
+        })
+        ctx.cleanup?.push(() => origin.stop())
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: `/_next/data/build-id/ssr-page.json`,
+        })
+        const res = await response.json()
+        const url = new URL(res.url, 'http://n/')
+        expect(url.pathname).toBe('/_next/data/build-id/ssr-page-2.json')
+        expect(response.status).toBe(200)
+        expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
+      })
+
+      for (const [label, headers] of [
+        ['with', { 'x-nextjs-data': '1' }],
+        ['without', {}],
+      ] as const) {
+        test<FixtureTestContext>(`middleware replacing request headers keeps data requests ${label} x-nextjs-data header on the data route`, async (ctx) => {
+          await createFixture('middleware-pages', ctx)
+          await runPlugin(ctx, runPluginConstants)
+          const origin = await LocalServer.run(async (req, res) => {
+            res.setHeader('content-type', 'application/json')
+            res.write(JSON.stringify({ url: req.url, headers: req.headers }))
+            res.end()
+          })
+          ctx.cleanup?.push(() => origin.stop())
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            headers,
+            origin,
+            url: `/_next/data/build-id/ssr-page-replaced-request-headers.json`,
+          })
+          const res = await response.json()
+          const url = new URL(res.url, 'http://n/')
+          expect(url.pathname).toBe('/_next/data/build-id/ssr-page-2.json')
+          expect(response.status).toBe(200)
+        })
+      }
+
+      for (const [label, url, headers] of [
+        ['page request', '/json/', {}],
+        [
+          'data request with x-nextjs-data header',
+          '/_next/data/build-id/json.json',
+          { 'x-nextjs-data': '1' },
+        ],
+        ['data request without x-nextjs-data header', '/_next/data/build-id/json.json', {}],
+      ] as const) {
+        test<FixtureTestContext>(`should return response produced by middleware for ${label} without calling origin`, async (ctx) => {
+          await createFixture('middleware-pages', ctx)
+          await runPlugin(ctx, runPluginConstants)
+          let originCalls = 0
+          const origin = await LocalServer.run(async (req, res) => {
+            originCalls++
+            res.write(JSON.stringify({ from: 'origin' }))
+            res.end()
+          })
+          ctx.cleanup?.push(() => origin.stop())
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            headers,
+            origin,
+            url,
+          })
+          expect(response.status).toBe(200)
+          expect(await response.json()).toEqual({ from: 'middleware' })
+          expect(originCalls).toBe(0)
+        })
+      }
+
       test<FixtureTestContext>('middleware should leave non-data requests untouched', async (ctx) => {
         await createFixture('middleware-pages', ctx)
         await runPlugin(ctx, runPluginConstants)
@@ -815,6 +903,33 @@ for (const {
         // there is some middleware handling problem where we are not applying additional response headers
         // set in middleware, so skipping assertion for now
         // expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
+      })
+
+      test<FixtureTestContext>('should NOT rewrite un-rewritten data requests without x-nextjs-data header to page route', async (ctx) => {
+        await createFixture('middleware-pages', ctx)
+        await runPlugin(ctx, runPluginConstants)
+        const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
+          res.write(
+            JSON.stringify({
+              url: req.url,
+              headers: req.headers,
+            }),
+          )
+          res.end()
+        })
+        ctx.cleanup?.push(() => origin.stop())
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: `/_next/data/build-id/ssg/hello.json`,
+        })
+        const res = await response.json()
+        const url = new URL(res.url, 'http://n/')
+        expect(url.pathname).toBe('/_next/data/build-id/ssg/hello.json')
+        // middleware sees it as a data request, but the origin only gets headers the client sent
+        expect(res.headers['x-nextjs-data']).toBeUndefined()
+        expect(response.status).toBe(200)
       })
 
       test<FixtureTestContext>('should preserve query params in rewritten data requests', async (ctx) => {

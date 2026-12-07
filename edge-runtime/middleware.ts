@@ -9,6 +9,7 @@ import { logger, LogLevel } from './lib/logging.ts'
 import { removeInternalCookieHeader } from './lib/middleware.ts'
 import { buildNextRequest, localizeRequest, type RequestData } from './lib/next-request.ts'
 import { buildResponse, type FetchEventResult } from './lib/response.ts'
+import { isDataPath } from './lib/util.ts'
 import {
   getMiddlewareRouteMatcher,
   searchParamsToUrlQuery,
@@ -39,6 +40,12 @@ export async function handleMiddleware(
   // middleware copy it into its request header overrides). See lib/private-request-meta.ts
   request.headers.delete(REQUEST_META_HEADER)
 
+  // `next start` marks /_next/data requests as data requests even without the header, do the same.
+  // Decided once here, because middleware can replace request headers before buildResponse runs.
+  const isDataReq =
+    request.headers.has('x-nextjs-data') ||
+    isDataPath(url.pathname, (nextConfig as RequestData['nextConfig'])?.basePath)
+
   const reqLogger = logger
     .withLogLevel(
       request.headers.has(InternalHeaders.NFDebugLogging) ? LogLevel.Debug : LogLevel.Log,
@@ -65,6 +72,11 @@ export async function handleMiddleware(
   }
 
   const nextRequest = buildNextRequest(request, context, nextConfig)
+  if (isDataReq) {
+    // Only middleware sees the header. The request forwarded to the origin keeps the client's
+    // headers, so the origin handles it the same way as before.
+    nextRequest.headers['x-nextjs-data'] = '1'
+  }
   try {
     const result = await nextHandler({ request: nextRequest })
     const response = await buildResponse({
@@ -73,6 +85,7 @@ export async function handleMiddleware(
       request,
       result,
       nextConfig,
+      isDataReq,
     })
 
     // only after buildResponse, which reads the header to forward the cookies to the origin
