@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.16.11](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.10...v5.16.11) (2026-12-07)
+
+
+### Bug Fixes
+
+* treat /_next/data requests as data requests at the edge, like next start ([#3636](https://github.com/opennextjs/opennextjs-netlify/issues/3636)) ([e71cf8a](https://github.com/opennextjs/opennextjs-netlify/commit/e71cf8a194392b62e98e31730b286512a93a63ab))
+
 ## [5.16.10](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.9...v5.16.10) (2026-11-30)
 
 
