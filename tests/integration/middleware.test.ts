@@ -767,6 +767,7 @@ for (const {
         await createFixture('middleware-pages', ctx)
         await runPlugin(ctx, runPluginConstants)
         const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
           res.write(
             JSON.stringify({
               url: req.url,
@@ -796,6 +797,7 @@ for (const {
           await createFixture('middleware-pages', ctx)
           await runPlugin(ctx, runPluginConstants)
           const origin = await LocalServer.run(async (req, res) => {
+            res.setHeader('content-type', 'application/json')
             res.write(JSON.stringify({ url: req.url, headers: req.headers }))
             res.end()
           })
@@ -907,6 +909,7 @@ for (const {
         await createFixture('middleware-pages', ctx)
         await runPlugin(ctx, runPluginConstants)
         const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
           res.write(
             JSON.stringify({
               url: req.url,
