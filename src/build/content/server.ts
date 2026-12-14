@@ -128,6 +128,10 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
         // Turbopack emits manifests per page (e.g. react-loadable-manifest.json), which the
         // server reads at runtime, so these need to be copied as well
         `server/+(app|pages)/**/*.json`,
+        // Starting with 16.6.0-canary.x, Next.js writes per-route manifests (e.g.
+        // `manifests/app/<route>/page_prerender-manifest.json`) that are read at runtime
+        // instead of global `prerender-manifest.json` (https://github.com/vercel/next.js/pull/102670)
+        `server/manifests/**/*`,
         // file tracing output, only consumed by the build - never at runtime
         `!server/+(app|pages)/**/*.nft.json`,
       ],
