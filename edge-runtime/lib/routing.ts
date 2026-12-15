@@ -172,7 +172,7 @@ export function matchHas(
   const params: Params = {}
   const cookies = getCookies(req.headers)
   const url = new URL(req.url)
-  const hasMatch = (hasItem: RouteHas) => {
+  const hasMatch = (hasItem: RouteHas, isMissing: boolean) => {
     let value: undefined | string | null
     let key = hasItem.key
 
@@ -188,6 +188,14 @@ export function matchHas(
       }
       case 'query': {
         value = query[hasItem.key]
+        // Same as Next.js: `has` needs one matching value of a repeated key, `missing` needs all of them
+        if (Array.isArray(value)) {
+          const values: string[] = value
+          const pattern = hasItem.value ? new RegExp(`^${hasItem.value}$`) : undefined
+          const passes = (item: string) =>
+            item !== '' && (pattern === undefined || pattern.test(item))
+          return isMissing ? values.every(passes) : values.some(passes)
+        }
         break
       }
       case 'host': {
@@ -204,9 +212,7 @@ export function matchHas(
       return true
     } else if (value) {
       const matcher = new RegExp(`^${hasItem.value}$`)
-      const matches = Array.isArray(value)
-        ? value.slice(-1)[0].match(matcher)
-        : value.match(matcher)
+      const matches = value.match(matcher)
 
       if (matches) {
         if (Array.isArray(matches)) {
@@ -224,7 +230,8 @@ export function matchHas(
     return false
   }
 
-  const allMatch = has.every((item) => hasMatch(item)) && !missing.some((item) => hasMatch(item))
+  const allMatch =
+    has.every((item) => hasMatch(item, false)) && !missing.some((item) => hasMatch(item, true))
 
   if (allMatch) {
     return params
