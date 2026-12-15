@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.16.12](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.11...v5.16.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* bundle server/manifests files ([#3649](https://github.com/opennextjs/opennextjs-netlify/issues/3649)) ([172229d](https://github.com/opennextjs/opennextjs-netlify/commit/172229de3f33c8d8c5bc755ec7b7571f3f05026a))
+* never publish a distDir that is inside the public directory ([1fb39c6](https://github.com/opennextjs/opennextjs-netlify/commit/1fb39c6b478d2dc21be8329cf528b8a78882d7bc))
+* test every value of a repeated query key in middleware matchers ([1fb39c6](https://github.com/opennextjs/opennextjs-netlify/commit/1fb39c6b478d2dc21be8329cf528b8a78882d7bc))
+
 ## [5.16.11](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.10...v5.16.11) (2026-12-07)
 
 
