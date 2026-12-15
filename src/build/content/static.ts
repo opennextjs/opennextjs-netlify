@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { cp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { trace } from '@opentelemetry/api'
 import { wrapTracer } from '@opentelemetry/api/experimental'
@@ -62,9 +62,22 @@ export const copyStaticAssets = async (ctx: PluginContext): Promise<void> => {
     try {
       await rm(ctx.staticDir, { recursive: true, force: true })
       const { basePath } = await ctx.getRoutesManifest()
-      if (existsSync(ctx.resolveFromSiteDir('public'))) {
-        await cp(ctx.resolveFromSiteDir('public'), join(ctx.staticDir, basePath), {
+      const publicDir = ctx.resolveFromSiteDir('public')
+      // never serve the build output, it contains secrets
+      const distDir = resolve(ctx.distDir)
+      if (relative(publicDir, distDir) === '') {
+        ctx.failBuild(
+          'Your Next.js `distDir` is the `public` directory, so its build output would be publicly served. Please set `distDir` to a directory outside of `public`.',
+        )
+      }
+      const isInDistDir = (path: string) => {
+        const pathInDistDir = relative(distDir, path)
+        return !pathInDistDir.startsWith('..') && !isAbsolute(pathInDistDir)
+      }
+      if (existsSync(publicDir)) {
+        await cp(publicDir, join(ctx.staticDir, basePath), {
           recursive: true,
+          filter: (source) => !isInDistDir(source),
         })
       }
       if (existsSync(join(ctx.publishDir, 'static'))) {

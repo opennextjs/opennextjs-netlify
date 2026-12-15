@@ -723,3 +723,56 @@ describe('Mono Repository', () => {
     expect(await glob('**/*', { cwd: pluginContext.blobDir, dot: true })).toHaveLength(0)
   })
 })
+
+const createPluginContext = (publishDir: string, failBuild: Mock) =>
+  new PluginContext({
+    constants: { PUBLISH_DIR: publishDir },
+    utils: { build: { failBuild } as unknown },
+  } as NetlifyPluginOptions)
+
+describe('distDir inside the public directory', () => {
+  test<Context>('does not copy the build output to the static directory', async (ctx) => {
+    ctx.publishDir = 'public/_build'
+    ctx.relativeAppDir = ''
+    const failBuild = vi.fn()
+    const pluginContext = createPluginContext(ctx.publishDir, failBuild)
+    await createFsFixtureWithBasePath(
+      {
+        'public/favicon.ico': '',
+        'public/_build/BUILD_ID': 'build-id',
+        'public/_build/server/server-reference-manifest.json': '{"encryptionKey":"secret"}',
+        'public/_build/static/chunk.js': '',
+      },
+      ctx,
+    )
+
+    await copyStaticAssets(pluginContext)
+
+    expect(failBuild).not.toHaveBeenCalled()
+    const files = await readDirRecursive(pluginContext.staticDir)
+    expect(files).toEqual(
+      expect.arrayContaining([
+        join(pluginContext.staticDir, 'favicon.ico'),
+        join(pluginContext.staticDir, '_next/static/chunk.js'),
+      ]),
+    )
+    expect(files.filter((file) => file.includes('_build'))).toEqual([])
+  })
+
+  test<Context>('fails the build when distDir is the public directory', async (ctx) => {
+    ctx.publishDir = 'public'
+    ctx.relativeAppDir = ''
+    const failBuild = vi.fn(() => {
+      throw new Error('build failed')
+    })
+    const pluginContext = createPluginContext(ctx.publishDir, failBuild)
+    await createFsFixtureWithBasePath(
+      { 'public/server/server-reference-manifest.json': '{"encryptionKey":"secret"}' },
+      ctx,
+    )
+
+    await expect(copyStaticAssets(pluginContext)).rejects.toThrow('build failed')
+    expect(failBuild).toHaveBeenCalledWith(expect.stringContaining('`distDir`'), undefined)
+    expect(await readDirRecursive(pluginContext.staticDir)).toEqual([])
+  })
+})
