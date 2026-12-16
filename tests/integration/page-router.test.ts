@@ -573,11 +573,99 @@ describe('CDN cache headers', () => {
       await createFixture('page-router-base-path-i18n', ctx)
       await runPlugin(ctx)
 
-      const response = await invokeFunction(ctx, { url: '/base/path/static/not-found' })
-      expect(response.statusCode).toBe(404)
-      expect(response.headers['netlify-cdn-cache-control']).toMatch(
-        expectedPermanentCdnCacheControl,
-      )
+      const buildId = await getBuildId(ctx)
+
+      for (const { label, url, locale } of [
+        { label: 'implicit default locale', url: '/base/path/static/not-found', locale: 'en' },
+        { label: 'explicit default locale', url: '/base/path/en/static/not-found', locale: 'en' },
+        { label: 'non-default locale', url: '/base/path/fr/static/not-found', locale: 'fr' },
+        {
+          label: 'data, default locale',
+          url: `/base/path/_next/data/${buildId}/en/static/not-found.json`,
+          locale: 'en',
+        },
+        {
+          label: 'data, non-default locale',
+          url: `/base/path/_next/data/${buildId}/fr/static/not-found.json`,
+          locale: 'fr',
+        },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode, label).toBe(404)
+        expect(getCacheTag(response.headers), label).toBe(`_n_t_/${locale}/static/not-found`)
+        expect(response.headers['netlify-cdn-cache-control'], label).toMatch(
+          expectedPermanentCdnCacheControl,
+        )
+      }
+    })
+
+    test<FixtureTestContext>('page returning notFound: true with revalidate is cached for its revalidate time', async (ctx) => {
+      // Prior to v14.2.4 notFound pages are not cacheable
+      // https://github.com/vercel/next.js/pull/66674
+      if (!nextVersionSatisfies('>=14.2.4')) {
+        ctx.skip()
+      }
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+
+      for (const { url, locale } of [
+        { url: '/base/path/products/not-found-with-revalidate', locale: 'en' },
+        { url: '/base/path/fr/products/not-found-with-revalidate', locale: 'fr' },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode, url).toBe(404)
+        expect(getCacheTag(response.headers), url).toBe(
+          `_n_t_/${locale}/products/not-found-with-revalidate`,
+        )
+        expect(response.headers['netlify-cdn-cache-control'], url).toMatch(
+          /(max-age|s-maxage)=600,( stale-while-revalidate=[0-9]+,)? durable/,
+        )
+      }
+    })
+
+    test<FixtureTestContext>('getStaticProps redirect with revalidate is cached for its revalidate time and tagged with its localized path', async (ctx) => {
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+      const buildId = await getBuildId(ctx)
+
+      for (const { label, url, locale, isPageData } of [
+        {
+          label: 'implicit default locale',
+          url: '/base/path/products/redirect-with-revalidate',
+          locale: 'en',
+          isPageData: false,
+        },
+        {
+          label: 'non-default locale',
+          url: '/base/path/fr/products/redirect-with-revalidate',
+          locale: 'fr',
+          isPageData: false,
+        },
+        {
+          label: 'data, default locale',
+          url: `/base/path/_next/data/${buildId}/en/products/redirect-with-revalidate.json`,
+          locale: 'en',
+          isPageData: true,
+        },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        if (isPageData) {
+          // page data routes return 200 with redirect information in the body
+          expect(response.statusCode, label).toBe(200)
+          expect(JSON.parse(response.body).pageProps.__N_REDIRECT, label).toMatch(
+            /\/products\/redirected$/,
+          )
+        } else {
+          expect(response.statusCode, label).toBe(307)
+          expect(response.headers.location, label).toMatch(/\/products\/redirected$/)
+        }
+        expect(getCacheTag(response.headers), label).toBe(
+          `_n_t_/${locale}/products/redirect-with-revalidate`,
+        )
+        expect(response.headers['netlify-cdn-cache-control'], label).toMatch(
+          /(max-age|s-maxage)=600,( stale-while-revalidate=[0-9]+,)? durable/,
+        )
+      }
     })
   })
 })
