@@ -9,8 +9,10 @@ import {
   EDGE_MIDDLEWARE_FUNCTION_NAME,
   EDGE_MIDDLEWARE_SRC_FUNCTION_NAME,
   NODE_MIDDLEWARE_FUNCTION_NAME,
+  getNetlifyVaryHeaderNames,
   invokeEdgeFunction,
   invokeFunction,
+  invokeFunctionAsRSCRequest,
   runPlugin,
 } from '../utils/fixture.js'
 import { generateRandomObjectID, startMockBlobStore } from '../utils/helpers.js'
@@ -1388,4 +1390,33 @@ describe('skipMiddlewareUrlNormalize with trailingSlash', () => {
       '/_next/data/build-id/en/dynamic/test.json',
     )
   })
+})
+
+// Middleware rewrites and redirects to a cacheable page used to let the CDN serve a cached RSC
+// payload for a regular HTML navigation (and vice versa). The rewrite or redirect itself happens
+// in middleware, but whether the CDN may cache, and what it varies the cache key on, is decided by
+// the server handler response for the target page, which is what these tests check.
+describe('RSC cache poisoning: server handler responses for middleware rewrite/redirect targets', () => {
+  for (const target of ['/caching-rewrite-target', '/caching-redirect-target']) {
+    test<FixtureTestContext>(`${target} RSC and HTML responses are cacheable and vary on RSC request headers`, async (ctx) => {
+      await createFixture('middleware', ctx)
+      await runPlugin(ctx)
+
+      const rscResponse = await invokeFunctionAsRSCRequest(ctx, { url: target })
+      expect(rscResponse.statusCode).toBe(200)
+      expect(rscResponse.headers['content-type']).toMatch(/text\/x-component/)
+      expect(rscResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(rscResponse.headers)).toContain('rsc')
+
+      const htmlResponse = await invokeFunction(ctx, { url: target })
+      expect(htmlResponse.statusCode).toBe(200)
+      expect(htmlResponse.headers['content-type']).toMatch(/text\/html/)
+      expect(htmlResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(htmlResponse.headers)).toContain('rsc')
+    })
+  }
 })

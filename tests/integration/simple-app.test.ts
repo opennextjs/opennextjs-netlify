@@ -27,7 +27,9 @@ import { type FixtureTestContext } from '../utils/contexts.js'
 import {
   createFixture,
   getFixtureSourceDirectory,
+  getNetlifyVaryHeaderNames,
   invokeFunction,
+  invokeFunctionAsRSCRequest,
   loadSandboxedFunction,
   runPlugin,
 } from '../utils/fixture.js'
@@ -431,6 +433,37 @@ test<FixtureTestContext>('cacheable route handler is cached on cdn (revalidate=1
 // there's a bug where requests accept-encoding header
 // result in corrupted bodies
 // while that bug stands, we want to ignore accept-encoding
+// next.config.js rewrites and redirects to a cacheable page used to let the CDN serve a cached RSC
+// payload for a regular HTML navigation (and vice versa). The responses must stay cacheable and
+// tell the CDN to vary on the RSC request headers.
+describe('RSC cache poisoning: next.config.js rewrite/redirect to a cacheable page', () => {
+  for (const { label, url } of [
+    { label: 'rewrite source', url: '/config-rewrite/source' },
+    { label: 'redirect destination', url: '/config-redirect/dest' },
+  ]) {
+    test<FixtureTestContext>(`${label} RSC and HTML responses are cacheable and vary on RSC request headers`, async (ctx) => {
+      await createFixture('simple', ctx)
+      await runPlugin(ctx)
+
+      const rscResponse = await invokeFunctionAsRSCRequest(ctx, { url })
+      expect(rscResponse.statusCode).toBe(200)
+      expect(rscResponse.headers['content-type']).toMatch(/text\/x-component/)
+      expect(rscResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(rscResponse.headers)).toContain('rsc')
+
+      const htmlResponse = await invokeFunction(ctx, { url })
+      expect(htmlResponse.statusCode).toBe(200)
+      expect(htmlResponse.headers['content-type']).toMatch(/text\/html/)
+      expect(htmlResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(htmlResponse.headers)).toContain('rsc')
+    })
+  }
+})
+
 test<FixtureTestContext>('rewrites to external addresses dont use compression', async (ctx) => {
   // Since next@16.3.0-canary.98 external rewrites are proxied with `httpxy` instead of the
   // vendored `http-proxy`. `httpxy` only writes the proxied request once the outgoing socket
