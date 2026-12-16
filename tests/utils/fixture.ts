@@ -430,6 +430,53 @@ export async function invokeFunction(
   }
 }
 
+/**
+ * Invokes the server handler the way the Next.js client router fetches a page's RSC payload.
+ *
+ * Next.js versions with `validateRSCRequestHeaders` answer an RSC request without a matching
+ * `_rsc` query param with a 307 redirect to the URL carrying it. The browser follows that
+ * redirect transparently, so we do the same here.
+ */
+export async function invokeFunctionAsRSCRequest(
+  ctx: FixtureTestContext,
+  options: FunctionInvocationOptions & { url: string },
+) {
+  const headers = { ...options.headers, rsc: '1' }
+  const response = await invokeFunction(ctx, { ...options, headers })
+
+  const location = response.headers.location
+  if (response.statusCode === 307 && typeof location === 'string') {
+    const redirectUrl = new URL(location, 'https://example.netlify')
+    if (redirectUrl.searchParams.has('_rsc')) {
+      return invokeFunction(ctx, {
+        ...options,
+        headers,
+        url: `${redirectUrl.pathname}${redirectUrl.search}`,
+      })
+    }
+  }
+
+  return response
+}
+
+/**
+ * Returns the header names a response asks the Netlify CDN to vary on (the `header=` part of the
+ * `netlify-vary` response header), lowercased.
+ */
+export function getNetlifyVaryHeaderNames(headers: Record<string, unknown>): string[] {
+  const netlifyVary = String(headers['netlify-vary'] ?? '')
+  const headerDirective = netlifyVary
+    .split(',')
+    .find((directive) => directive.trim().startsWith('header='))
+  return headerDirective
+    ? headerDirective
+        .trim()
+        .slice('header='.length)
+        .split('|')
+        .map((name) => name.toLowerCase())
+    : []
+}
+
 export async function invokeEdgeFunction(
   ctx: FixtureTestContext,
   options: {

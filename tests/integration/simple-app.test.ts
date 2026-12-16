@@ -27,7 +27,9 @@ import { type FixtureTestContext } from '../utils/contexts.js'
 import {
   createFixture,
   getFixtureSourceDirectory,
+  getNetlifyVaryHeaderNames,
   invokeFunction,
+  invokeFunctionAsRSCRequest,
   loadSandboxedFunction,
   runPlugin,
 } from '../utils/fixture.js'
@@ -426,6 +428,70 @@ test<FixtureTestContext>('cacheable route handler is cached on cdn (revalidate=1
   expect(secondTimeCachedResponse.headers['netlify-cdn-cache-control']).toMatch(
     /(max-age|s-maxage)=15, stale-while-revalidate=31536000, durable/,
   )
+})
+
+describe('CDN cache headers for 404 responses', () => {
+  test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+    await createFixture('simple', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/non-existing' })
+    expect(response.statusCode).toBe(404)
+    // https://github.com/vercel/next.js/pull/66674 made changes to returned cache-control header,
+    // before that 404 page would have `private` directive, after that (14.2.4 and canary.24) it
+    // would not ... and then https://github.com/vercel/next.js/pull/69802 changed it back again
+    // (14.2.10 and canary.147)
+    const shouldHavePrivateDirective = nextVersionSatisfies(
+      '<14.2.4 || >=14.2.10 <15.0.0-canary.24 || >=15.0.0-canary.147',
+    )
+    expect(response.headers['netlify-cdn-cache-control']).toBe(
+      `${shouldHavePrivateDirective ? 'private, ' : ''}no-cache, no-store, max-age=0, must-revalidate, durable`,
+    )
+  })
+
+  test<FixtureTestContext>('page calling notFound() is cached permanently', async (ctx) => {
+    await createFixture('simple', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/route-resolves-to-not-found' })
+    expect(response.statusCode).toBe(404)
+    expect(response.headers['netlify-cdn-cache-control']).toMatch(
+      nextVersionSatisfies('>=15.0.0-canary.187')
+        ? /(max-age|s-maxage)=31536000, durable/
+        : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
+    )
+  })
+})
+
+// next.config.js rewrites and redirects to a cacheable page used to let the CDN serve a cached RSC
+// payload for a regular HTML navigation (and vice versa). The responses must stay cacheable and
+// tell the CDN to vary on the RSC request headers.
+describe('RSC cache poisoning: next.config.js rewrite/redirect to a cacheable page', () => {
+  for (const { label, url } of [
+    { label: 'rewrite source', url: '/config-rewrite/source' },
+    { label: 'redirect destination', url: '/config-redirect/dest' },
+  ]) {
+    test<FixtureTestContext>(`${label} RSC and HTML responses are cacheable and vary on RSC request headers`, async (ctx) => {
+      await createFixture('simple', ctx)
+      await runPlugin(ctx)
+
+      const rscResponse = await invokeFunctionAsRSCRequest(ctx, { url })
+      expect(rscResponse.statusCode).toBe(200)
+      expect(rscResponse.headers['content-type']).toMatch(/text\/x-component/)
+      expect(rscResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(rscResponse.headers)).toContain('rsc')
+
+      const htmlResponse = await invokeFunction(ctx, { url })
+      expect(htmlResponse.statusCode).toBe(200)
+      expect(htmlResponse.headers['content-type']).toMatch(/text\/html/)
+      expect(htmlResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(htmlResponse.headers)).toContain('rsc')
+    })
+  }
 })
 
 // there's a bug where requests accept-encoding header

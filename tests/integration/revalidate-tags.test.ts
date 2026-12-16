@@ -257,3 +257,58 @@ test.skipIf(!nextVersionSatisfies('>=16.0.0-alpha.0'))<FixtureTestContext>(
     expect(load(post3.body)('[data-testid="date-now"]').text()).toBe(post2Date)
   },
 )
+
+test.skipIf(!nextVersionSatisfies('>=16.0.0-alpha.0'))<FixtureTestContext>(
+  'revalidateTag with expiration serves stale responses that are not cached on CDN until expiration',
+  async (ctx) => {
+    await createFixture('server-components', ctx)
+    await runPlugin(ctx)
+
+    const url = '/static-fetch-1'
+    const permanentCdnCacheControl = /(max-age|s-maxage)=31536000, durable/
+
+    const fresh = await invokeFunction(ctx, { url })
+    const freshDate = load(fresh.body)('[data-testid="date-now"]').text()
+    expect(fresh.statusCode).toBe(200)
+    expect(fresh.headers['cache-status']).toMatch(/"Next.js"; hit$/)
+    expect(fresh.headers['netlify-cdn-cache-control']).toMatch(permanentCdnCacheControl)
+
+    // 1. revalidate with expiration far in the future: entries are stale, but can still be served
+    const revalidateBeforeExpiration = await invokeFunction(ctx, {
+      url: '/api/on-demand-revalidate/tag?tag=collection&expire=60',
+    })
+    expect(revalidateBeforeExpiration.statusCode).toBe(200)
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+
+    const stale = await invokeFunction(ctx, { url })
+    expect(stale.statusCode).toBe(200)
+    expect(stale.headers['cache-status']).toBe('"Next.js"; hit; fwd=stale')
+    expect(
+      stale.headers['netlify-cdn-cache-control'],
+      'stale response must not be cached on CDN',
+    ).toBe('public, max-age=0, must-revalidate, durable')
+    expect(load(stale.body)('[data-testid="date-now"]').text()).toBe(freshDate)
+
+    // the stale request regenerated the page in the background
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
+    const regenerated = await invokeFunction(ctx, { url })
+    const regeneratedDate = load(regenerated.body)('[data-testid="date-now"]').text()
+    expect(regenerated.statusCode).toBe(200)
+    expect(regenerated.headers['cache-status']).toMatch(/"Next.js"; hit$/)
+    expect(regenerated.headers['netlify-cdn-cache-control']).toMatch(permanentCdnCacheControl)
+    expect(regeneratedDate).not.toBe(freshDate)
+
+    // 2. revalidate with a short expiration and wait for it to pass: stale entries can't be served
+    const revalidateWithShortExpiration = await invokeFunction(ctx, {
+      url: '/api/on-demand-revalidate/tag?tag=collection&expire=1',
+    })
+    expect(revalidateWithShortExpiration.statusCode).toBe(200)
+    await new Promise<void>((resolve) => setTimeout(resolve, 1500))
+
+    const expired = await invokeFunction(ctx, { url })
+    expect(expired.statusCode).toBe(200)
+    expect(expired.headers['cache-status']).toBe('"Next.js"; fwd=miss')
+    expect(expired.headers['netlify-cdn-cache-control']).toMatch(permanentCdnCacheControl)
+    expect(load(expired.body)('[data-testid="date-now"]').text()).not.toBe(regeneratedDate)
+  },
+)

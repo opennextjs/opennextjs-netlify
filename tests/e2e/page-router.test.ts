@@ -174,23 +174,8 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
         const fallbackWasServed =
           useFallback && headers1['cache-status'].includes('"Next.js"; fwd=miss')
         if (fallbackWasServed) {
-          // fallback should not be cached
-          expect(headers1['debug-netlify-cdn-cache-control']).toBe(
-            nextVersionSatisfies('>=15.4.0-canary.95')
-              ? `private, no-cache, no-store, max-age=0, must-revalidate, durable`
-              : undefined,
-          )
           const loading = await page.getByTestId('loading').textContent()
           expect(loading, 'Fallback should be shown').toBe('Loading...')
-        } else {
-          expect(headers1['debug-netlify-cache-tag']).toBe(
-            `_n_t_${encodeURI(pagePath).toLowerCase()}`,
-          )
-          expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
         }
 
         const date1 = await page.getByTestId('date-now').textContent()
@@ -216,14 +201,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
         const headers1Json = response1Json?.headers() || {}
         expect(response1Json?.status()).toBe(200)
         expect(headers1Json['x-nextjs-cache']).toBeUndefined()
-        expect(headers1Json['debug-netlify-cache-tag']).toBe(
-          `_n_t_${encodeURI(pagePath).toLowerCase()}`,
-        )
-        expect(headers1Json['debug-netlify-cdn-cache-control']).toMatch(
-          nextVersionSatisfies('>=15.0.0-canary.187')
-            ? /(max-age|s-maxage)=31536000, durable/
-            : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-        )
         const data1 = (await response1Json?.json()) || {}
         expect(data1?.pageProps?.time).toBe(date1)
 
@@ -246,11 +223,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
           // as we reuse cached response
           expect(headers2['cache-status']).toMatch(/"Next.js"; hit/m)
         }
-        expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-          nextVersionSatisfies('>=15.0.0-canary.187')
-            ? /(max-age|s-maxage)=31536000, durable/
-            : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-        )
 
         // the page is cached
         const date2 = await page.getByTestId('date-now').textContent()
@@ -279,11 +251,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
           // as we reuse cached response
           expect(headers2Json['cache-status']).toMatch(/"Next.js"; hit/m)
         }
-        expect(headers2Json['debug-netlify-cdn-cache-control']).toMatch(
-          nextVersionSatisfies('>=15.0.0-canary.187')
-            ? /(max-age|s-maxage)=31536000, durable/
-            : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-        )
 
         const data2 = (await response2Json?.json()) || {}
         expect(data2?.pageProps?.time).toBe(date1)
@@ -336,11 +303,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
         const headers3Json = response3Json?.headers() || {}
         expect(response3Json?.status()).toBe(200)
         expect(headers3Json['x-nextjs-cache']).toBeUndefined()
-        expect(headers3Json['debug-netlify-cdn-cache-control']).toMatch(
-          nextVersionSatisfies('>=15.0.0-canary.187')
-            ? /(max-age|s-maxage)=31536000, durable/
-            : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-        )
 
         const data3 = (await response3Json?.json()) || {}
         expect(data3?.pageProps?.time).toBe(date3)
@@ -426,9 +388,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
     expect(response1?.headers()['cache-status']).toMatch(
       /"Netlify (Edge|Durable)"; fwd=(uri-miss(; stored)?|miss)/m,
     )
-    expect(response1?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=60, stale-while-revalidate=[0-9]+, durable/,
-    )
 
     // ensure response was NOT produced before invocation
     const date1 = (await page.getByTestId('date-now').textContent()) ?? ''
@@ -448,9 +407,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
         /("Netlify Edge"; fwd=stale|"Netlify Durable"; hit; ttl=-[0-9]+)/m,
       )
     }
-    expect(response2?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=60, stale-while-revalidate=[0-9]+, durable/,
-    )
 
     const date2 = (await page.getByTestId('date-now').textContent()) ?? ''
     expect(date2).toBe(date1)
@@ -466,9 +422,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
     expect(response3?.headers()['cache-status']).toMatch(
       // hit, without being followed by ';fwd=stale' for edge or negative TTL for durable, optionally with fwd=stale
       /("Netlify Edge"; hit(?!; fwd=stale)|"Netlify Durable"; hit(?!; ttl=-[0-9]+))/m,
-    )
-    expect(response3?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=60, stale-while-revalidate=[0-9]+, durable/,
     )
 
     const date3 = (await page.getByTestId('date-now').textContent()) ?? ''
@@ -496,10 +449,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
     // after that (14.2.10 and canary.147) 404 pages would have `private` directive, before that
     // it would not
     const shouldHavePrivateDirective = nextVersionSatisfies('^14.2.10 || >=15.0.0-canary.147')
-    expect(headers['debug-netlify-cdn-cache-control']).toBe(
-      (shouldHavePrivateDirective ? 'private, ' : '') +
-        'no-cache, no-store, max-age=0, must-revalidate, durable',
-    )
     expect(headers['cache-control']).toBe(
       (shouldHavePrivateDirective ? 'private,' : '') +
         'no-cache,no-store,max-age=0,must-revalidate',
@@ -516,11 +465,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
 
     await expect(page.getByTestId('custom-404')).toHaveText('Custom 404 page')
 
-    expect(headers['debug-netlify-cdn-cache-control']).toMatch(
-      nextVersionSatisfies('>=15.0.0-canary.187')
-        ? /(max-age|s-maxage)=31536000, durable/
-        : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-    )
     expect(headers['cache-control']).toBe('public,max-age=0,must-revalidate')
   })
 
@@ -557,14 +501,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
       }
       return 'success'
     }, 'success')
-  })
-
-  test('Fully static pages should be cached permanently', async ({ page, pageRouter }) => {
-    const response = await page.goto(new URL('static/fully-static', pageRouter.url).href)
-    const headers = response?.headers() || {}
-
-    expect(headers['debug-netlify-cdn-cache-control']).toBe('max-age=31536000, durable')
-    expect(headers['cache-control']).toBe('public,max-age=0,must-revalidate')
   })
 
   // Turbopack emits react-loadable-manifest.json per page; if the server handler doesn't have it,
@@ -631,23 +567,6 @@ test.describe('Simple Page Router (no basePath, no i18n)', () => {
       data.end - data.start,
       'getStaticProps duration should not be longer than 10 seconds',
     ).toBeLessThan(10_000)
-  })
-
-  test('API route calling res.revalidate() on page returning notFound: true is not cacheable', async ({
-    page,
-    pageRouter,
-  }) => {
-    // note: known conditions for problematic case is
-    // 1. API route needs to call res.revalidate()
-    // 2. revalidated page's getStaticProps must return notFound: true
-    const response = await page.goto(
-      new URL('/api/revalidate?path=/static/not-found', pageRouter.url).href,
-    )
-
-    expect(response?.status()).toEqual(200)
-    expect(response?.headers()['debug-netlify-cdn-cache-control'] ?? '').not.toMatch(
-      /(s-maxage|max-age)/,
-    )
   })
 })
 
@@ -767,23 +686,8 @@ test.describe('Page Router with basePath and i18n', () => {
             useFallback && headers1ImplicitLocale['cache-status'].includes('"Next.js"; fwd=miss')
 
           if (fallbackWasServedImplicitLocale) {
-            // fallback should not be cached
-            expect(headers1ImplicitLocale['debug-netlify-cdn-cache-control']).toBe(
-              nextVersionSatisfies('>=15.4.0-canary.95')
-                ? `private, no-cache, no-store, max-age=0, must-revalidate, durable`
-                : undefined,
-            )
             const loading = await page.getByTestId('loading').textContent()
             expect(loading, 'Fallback should be shown').toBe('Loading...')
-          } else {
-            expect(headers1ImplicitLocale['debug-netlify-cache-tag']).toBe(
-              `_n_t_/en${encodeURI(pagePath).toLowerCase()}`,
-            )
-            expect(headers1ImplicitLocale['debug-netlify-cdn-cache-control']).toMatch(
-              nextVersionSatisfies('>=15.0.0-canary.187')
-                ? /(max-age|s-maxage)=31536000, durable/
-                : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-            )
           }
 
           const date1ImplicitLocale = await page.getByTestId('date-now').textContent()
@@ -811,20 +715,8 @@ test.describe('Page Router with basePath and i18n', () => {
           const fallbackWasServedExplicitLocale =
             useFallback && headers1ExplicitLocale['cache-status'].includes('"Next.js"; fwd=miss')
           if (fallbackWasServedExplicitLocale) {
-            expect(headers1ExplicitLocale['debug-netlify-cache-tag']).toBe(undefined)
-            // fallback should not be cached
-            expect(headers1ExplicitLocale['debug-netlify-cdn-cache-control']).toBe(undefined)
             const loading = await page.getByTestId('loading').textContent()
             expect(loading, 'Fallback should be shown').toBe('Loading...')
-          } else {
-            expect(headers1ExplicitLocale['debug-netlify-cache-tag']).toBe(
-              `_n_t_/en${encodeURI(pagePath).toLowerCase()}`,
-            )
-            expect(headers1ExplicitLocale['debug-netlify-cdn-cache-control']).toMatch(
-              nextVersionSatisfies('>=15.0.0-canary.187')
-                ? /(max-age|s-maxage)=31536000, durable/
-                : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-            )
           }
 
           const date1ExplicitLocale = await page.getByTestId('date-now').textContent()
@@ -854,14 +746,6 @@ test.describe('Page Router with basePath and i18n', () => {
           const headers1Json = response1Json?.headers() || {}
           expect(response1Json?.status()).toBe(200)
           expect(headers1Json['x-nextjs-cache']).toBeUndefined()
-          expect(headers1Json['debug-netlify-cache-tag']).toBe(
-            `_n_t_/en${encodeURI(pagePath).toLowerCase()}`,
-          )
-          expect(headers1Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
           const data1 = (await response1Json?.json()) || {}
           expect(data1?.pageProps?.time).toBe(date1ImplicitLocale)
 
@@ -887,11 +771,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers2ImplicitLocale['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2ImplicitLocale['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           // the page is cached
           const date2ImplicitLocale = await page.getByTestId('date-now').textContent()
@@ -919,11 +798,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers2ExplicitLocale['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2ExplicitLocale['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           // the page is cached
           const date2ExplicitLocale = await page.getByTestId('date-now').textContent()
@@ -952,11 +826,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers2Json['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           const data2 = (await response2Json?.json()) || {}
           expect(data2?.pageProps?.time).toBe(date1ImplicitLocale)
@@ -1048,11 +917,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers3Json['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers3Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           const data3 = (await response3Json?.json()) || {}
           expect(data3?.pageProps?.time).toBe(date3ImplicitLocale)
@@ -1139,11 +1003,6 @@ test.describe('Page Router with basePath and i18n', () => {
           const headers4Json = response4Json?.headers() || {}
           expect(response4Json?.status()).toBe(200)
           expect(headers4Json['x-nextjs-cache']).toBeUndefined()
-          expect(headers4Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           const data4 = (await response4Json?.json()) || {}
           expect(data4?.pageProps?.time).toBe(date4ImplicitLocale)
@@ -1190,23 +1049,8 @@ test.describe('Page Router with basePath and i18n', () => {
           const fallbackWasServed =
             useFallback && headers1['cache-status'].includes('"Next.js"; fwd=miss')
           if (fallbackWasServed) {
-            // fallback should not be cached
-            expect(headers1['debug-netlify-cdn-cache-control']).toBe(
-              nextVersionSatisfies('>=15.4.0-canary.95')
-                ? `private, no-cache, no-store, max-age=0, must-revalidate, durable`
-                : undefined,
-            )
             const loading = await page.getByTestId('loading').textContent()
             expect(loading, 'Fallback should be shown').toBe('Loading...')
-          } else {
-            expect(headers1['debug-netlify-cache-tag']).toBe(
-              `_n_t_/de${encodeURI(pagePath).toLowerCase()}`,
-            )
-            expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-              nextVersionSatisfies('>=15.0.0-canary.187')
-                ? /(max-age|s-maxage)=31536000, durable/
-                : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-            )
           }
 
           const date1 = await page.getByTestId('date-now').textContent()
@@ -1233,14 +1077,6 @@ test.describe('Page Router with basePath and i18n', () => {
           const headers1Json = response1Json?.headers() || {}
           expect(response1Json?.status()).toBe(200)
           expect(headers1Json['x-nextjs-cache']).toBeUndefined()
-          expect(headers1Json['debug-netlify-cache-tag']).toBe(
-            `_n_t_/de${encodeURI(pagePath).toLowerCase()}`,
-          )
-          expect(headers1Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
           const data1 = (await response1Json?.json()) || {}
           expect(data1?.pageProps?.time).toBe(date1)
 
@@ -1266,11 +1102,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers2['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           // the page is cached
           const date2 = await page.getByTestId('date-now').textContent()
@@ -1300,11 +1131,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers2Json['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           const data2 = (await response2Json?.json()) || {}
           expect(data2?.pageProps?.time).toBe(date1)
@@ -1369,11 +1195,6 @@ test.describe('Page Router with basePath and i18n', () => {
             // as we reuse cached response
             expect(headers3Json['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers3Json['debug-netlify-cdn-cache-control']).toMatch(
-            nextVersionSatisfies('>=15.0.0-canary.187')
-              ? /(max-age|s-maxage)=31536000, durable/
-              : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-          )
 
           const data3 = (await response3Json?.json()) || {}
           expect(data3?.pageProps?.time).toBe(date3)
@@ -1394,9 +1215,6 @@ test.describe('Page Router with basePath and i18n', () => {
 
     await expect(page.getByTestId('custom-404')).toHaveText('Custom 404 page for locale: en')
 
-    expect(headers['debug-netlify-cdn-cache-control']).toMatch(
-      /no-cache, no-store, max-age=0, must-revalidate, durable/m,
-    )
     expect(headers['cache-control']).toMatch(/no-cache,no-store,max-age=0,must-revalidate/m)
   })
 
@@ -1415,11 +1233,6 @@ test.describe('Page Router with basePath and i18n', () => {
     // Prior to v14.2.4 notFound pages are not cacheable
     // https://github.com/vercel/next.js/pull/66674
     if (nextVersionSatisfies('>= 14.2.4')) {
-      expect(headers['debug-netlify-cdn-cache-control']).toMatch(
-        nextVersionSatisfies('>=15.0.0-canary.187')
-          ? /(max-age|s-maxage)=31536000, durable/
-          : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-      )
       expect(headers['cache-control']).toBe('public,max-age=0,must-revalidate')
     }
   })

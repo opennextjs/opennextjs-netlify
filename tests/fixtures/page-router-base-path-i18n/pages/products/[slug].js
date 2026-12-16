@@ -21,6 +21,16 @@ export async function getStaticProps({ params }) {
     }
   }
 
+  if (params.slug === 'redirect-with-revalidate') {
+    return {
+      redirect: {
+        permanent: false,
+        destination: '/products/redirected',
+      },
+      revalidate: 600,
+    }
+  }
+
   return {
     props: {
       time: new Date().toISOString(),

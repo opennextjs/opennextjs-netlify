@@ -2,6 +2,8 @@ import { load } from 'cheerio'
 import { getLogger } from 'lambda-local'
 import { HttpResponse, http, passthrough } from 'msw'
 import { setupServer } from 'msw/node'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { platform } from 'node:process'
 import { v4 } from 'uuid'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -402,5 +404,300 @@ describe('404 page caching', () => {
       notExistingPage.headers['netlify-cdn-cache-control'],
       'should be cached for 404 page revalidate',
     ).toBe('s-maxage=300, stale-while-revalidate=31536000, durable')
+  })
+})
+
+// The CDN only reads `netlify-cdn-cache-control` and `netlify-cache-tag` and strips them from the
+// response, so these tests check them on the server handler response instead.
+describe('CDN cache headers', () => {
+  const expectedPermanentCdnCacheControl = nextVersionSatisfies('>=15.0.0-canary.187')
+    ? /(max-age|s-maxage)=31536000, durable/
+    : 's-maxage=31536000, stale-while-revalidate=31536000, durable'
+
+  // the CDN lowercases cache tags, so we compare them lowercased as well
+  const getCacheTag = (headers: Record<string, string>) =>
+    headers['netlify-cache-tag']?.toLowerCase()
+
+  const getBuildId = (ctx: FixtureTestContext) =>
+    readFile(join(ctx.cwd, '.next', 'BUILD_ID'), 'utf-8').then((buildId) => buildId.trim())
+
+  test<FixtureTestContext>('ISR pages and their data routes are cached permanently and tagged with their path', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+    const buildId = await getBuildId(ctx)
+
+    for (const pagePath of [
+      '/static/revalidate-manual',
+      '/products/prerendered',
+      '/products/not-prerendered',
+      '/products/事前レンダリング,test',
+      '/fallback-true/prerendered',
+    ]) {
+      const expectedCacheTag = `_n_t_${encodeURI(pagePath).toLowerCase()}`
+
+      const html = await invokeFunction(ctx, { url: encodeURI(pagePath) })
+      expect(html.statusCode, pagePath).toBe(200)
+      expect(getCacheTag(html.headers), pagePath).toBe(expectedCacheTag)
+      expect(html.headers['netlify-cdn-cache-control'], pagePath).toMatch(
+        expectedPermanentCdnCacheControl,
+      )
+
+      const json = await invokeFunction(ctx, {
+        url: `/_next/data/${buildId}${encodeURI(pagePath)}.json`,
+      })
+      expect(json.statusCode, `${pagePath} (data)`).toBe(200)
+      expect(getCacheTag(json.headers), `${pagePath} (data)`).toBe(expectedCacheTag)
+      expect(json.headers['netlify-cdn-cache-control'], `${pagePath} (data)`).toMatch(
+        expectedPermanentCdnCacheControl,
+      )
+    }
+  })
+
+  test<FixtureTestContext>('fallback: true page served while the page is generated is not cached', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/fallback-true/not-prerendered' })
+    expect(response.statusCode).toBe(200)
+    expect(load(response.body)('[data-testid="loading"]').text()).toBe('Loading...')
+    expect(response.headers['netlify-cdn-cache-control']).toBe(
+      nextVersionSatisfies('>=15.4.0-canary.95')
+        ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
+        : undefined,
+    )
+  })
+
+  test<FixtureTestContext>('page with revalidate is cached for its revalidate time and can be served stale', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: `/revalidate-60/${Date.now()}` })
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['netlify-cdn-cache-control']).toMatch(
+      /(max-age|s-maxage)=60, stale-while-revalidate=[0-9]+, durable/,
+    )
+  })
+
+  test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/non-existing' })
+    expect(response.statusCode).toBe(404)
+    // https://github.com/vercel/next.js/pull/69802 made changes to returned cache-control header,
+    // after that (14.2.10 and canary.147) 404 pages would have `private` directive, before that it
+    // would not
+    const shouldHavePrivateDirective = nextVersionSatisfies('^14.2.10 || >=15.0.0-canary.147')
+    expect(response.headers['netlify-cdn-cache-control']).toBe(
+      `${shouldHavePrivateDirective ? 'private, ' : ''}no-cache, no-store, max-age=0, must-revalidate, durable`,
+    )
+  })
+
+  test<FixtureTestContext>('page returning notFound: true from getStaticProps is cached permanently', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/static/not-found' })
+    expect(response.statusCode).toBe(404)
+    expect(response.headers['netlify-cdn-cache-control']).toMatch(expectedPermanentCdnCacheControl)
+  })
+
+  // regression test for https://github.com/opennextjs/opennextjs-netlify/pull/2810
+  test<FixtureTestContext>('API route calling res.revalidate() on page returning notFound: true is not cached', async (ctx) => {
+    await createFixture('page-router', ctx)
+    await runPlugin(ctx)
+
+    const response = await invokeFunction(ctx, { url: '/api/revalidate?path=/static/not-found' })
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['netlify-cdn-cache-control'] ?? '').not.toMatch(/(s-maxage|max-age)/)
+  })
+
+  describe('i18n with basePath', () => {
+    test<FixtureTestContext>('ISR pages and their data routes are tagged with their localized path', async (ctx) => {
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+      const buildId = await getBuildId(ctx)
+
+      for (const pagePath of [
+        '/static/revalidate-manual',
+        '/products/prerendered',
+        '/products/事前レンダリング,test',
+        '/fallback-true/prerendered',
+      ]) {
+        for (const { label, url, locale } of [
+          { label: 'implicit default locale', url: `/base/path${pagePath}`, locale: 'en' },
+          { label: 'explicit default locale', url: `/base/path/en${pagePath}`, locale: 'en' },
+          { label: 'non-default locale', url: `/base/path/de${pagePath}`, locale: 'de' },
+          {
+            label: 'data, default locale',
+            url: `/base/path/_next/data/${buildId}/en${pagePath}.json`,
+            locale: 'en',
+          },
+          {
+            label: 'data, non-default locale',
+            url: `/base/path/_next/data/${buildId}/de${pagePath}.json`,
+            locale: 'de',
+          },
+        ]) {
+          const message = `${pagePath} (${label})`
+          const response = await invokeFunction(ctx, { url: encodeURI(url) })
+          expect(response.statusCode, message).toBe(200)
+          expect(getCacheTag(response.headers), message).toBe(
+            `_n_t_/${locale}${encodeURI(pagePath).toLowerCase()}`,
+          )
+          expect(response.headers['netlify-cdn-cache-control'], message).toMatch(
+            expectedPermanentCdnCacheControl,
+          )
+        }
+      }
+    })
+
+    // each locale variant gets a fresh fixture, as serving the fallback regenerates the page in the
+    // background and a later request would get the generated page instead
+    for (const { label, url } of [
+      { label: 'implicit default locale', url: '/base/path/fallback-true/not-prerendered' },
+      { label: 'explicit default locale', url: '/base/path/en/fallback-true/not-prerendered' },
+    ]) {
+      test<FixtureTestContext>(`fallback: true page served while the page is generated is not cached (${label})`, async (ctx) => {
+        await createFixture('page-router-base-path-i18n', ctx)
+        await runPlugin(ctx)
+
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode).toBe(200)
+        expect(load(response.body)('[data-testid="loading"]').text()).toBe('Loading...')
+        expect(response.headers['netlify-cdn-cache-control']).toBe(
+          nextVersionSatisfies('>=15.4.0-canary.95')
+            ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
+            : undefined,
+        )
+      })
+    }
+
+    test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+
+      const response = await invokeFunction(ctx, { url: '/base/path/non-existing' })
+      expect(response.statusCode).toBe(404)
+      expect(response.headers['netlify-cdn-cache-control']).toMatch(
+        /no-cache, no-store, max-age=0, must-revalidate, durable/,
+      )
+    })
+
+    test<FixtureTestContext>('page returning notFound: true from getStaticProps is cached permanently', async (ctx) => {
+      // Prior to v14.2.4 notFound pages are not cacheable
+      // https://github.com/vercel/next.js/pull/66674
+      if (!nextVersionSatisfies('>=14.2.4')) {
+        ctx.skip()
+      }
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+
+      const buildId = await getBuildId(ctx)
+
+      for (const { label, url, locale } of [
+        { label: 'implicit default locale', url: '/base/path/static/not-found', locale: 'en' },
+        { label: 'explicit default locale', url: '/base/path/en/static/not-found', locale: 'en' },
+        { label: 'non-default locale', url: '/base/path/fr/static/not-found', locale: 'fr' },
+        {
+          label: 'data, default locale',
+          url: `/base/path/_next/data/${buildId}/en/static/not-found.json`,
+          locale: 'en',
+        },
+        {
+          label: 'data, non-default locale',
+          url: `/base/path/_next/data/${buildId}/fr/static/not-found.json`,
+          locale: 'fr',
+        },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode, label).toBe(404)
+        expect(getCacheTag(response.headers), label).toBe(`_n_t_/${locale}/static/not-found`)
+        expect(response.headers['netlify-cdn-cache-control'], label).toMatch(
+          expectedPermanentCdnCacheControl,
+        )
+      }
+    })
+
+    test<FixtureTestContext>('page returning notFound: true with revalidate is cached for its revalidate time', async (ctx) => {
+      // Prior to v14.2.4 notFound pages are not cacheable
+      // https://github.com/vercel/next.js/pull/66674
+      if (!nextVersionSatisfies('>=14.2.4')) {
+        ctx.skip()
+      }
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+
+      for (const { url, locale } of [
+        { url: '/base/path/products/not-found-with-revalidate', locale: 'en' },
+        { url: '/base/path/fr/products/not-found-with-revalidate', locale: 'fr' },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode, url).toBe(404)
+        expect(getCacheTag(response.headers), url).toBe(
+          `_n_t_/${locale}/products/not-found-with-revalidate`,
+        )
+        expect(response.headers['netlify-cdn-cache-control'], url).toMatch(
+          /(max-age|s-maxage)=600,( stale-while-revalidate=[0-9]+,)? durable/,
+        )
+      }
+    })
+
+    test<FixtureTestContext>('getStaticProps redirect with revalidate is cached for its revalidate time and tagged with its localized path', async (ctx) => {
+      await createFixture('page-router-base-path-i18n', ctx)
+      await runPlugin(ctx)
+      const buildId = await getBuildId(ctx)
+
+      for (const { label, url, locale, isPageData } of [
+        {
+          label: 'implicit default locale',
+          url: '/base/path/products/redirect-with-revalidate',
+          locale: 'en',
+          isPageData: false,
+        },
+        {
+          label: 'explicit default locale',
+          url: '/base/path/en/products/redirect-with-revalidate',
+          locale: 'en',
+          isPageData: false,
+        },
+        {
+          label: 'non-default locale',
+          url: '/base/path/fr/products/redirect-with-revalidate',
+          locale: 'fr',
+          isPageData: false,
+        },
+        {
+          label: 'data, default locale',
+          url: `/base/path/_next/data/${buildId}/en/products/redirect-with-revalidate.json`,
+          locale: 'en',
+          isPageData: true,
+        },
+        {
+          label: 'data, non-default locale',
+          url: `/base/path/_next/data/${buildId}/fr/products/redirect-with-revalidate.json`,
+          locale: 'fr',
+          isPageData: true,
+        },
+      ]) {
+        const response = await invokeFunction(ctx, { url })
+        if (isPageData) {
+          // page data routes return 200 with redirect information in the body
+          expect(response.statusCode, label).toBe(200)
+          expect(JSON.parse(response.body).pageProps.__N_REDIRECT, label).toMatch(
+            /\/products\/redirected$/,
+          )
+        } else {
+          expect(response.statusCode, label).toBe(307)
+          expect(response.headers.location, label).toMatch(/\/products\/redirected$/)
+        }
+        expect(getCacheTag(response.headers), label).toBe(
+          `_n_t_/${locale}/products/redirect-with-revalidate`,
+        )
+        expect(response.headers['netlify-cdn-cache-control'], label).toMatch(
+          /(max-age|s-maxage)=600,( stale-while-revalidate=[0-9]+,)? durable/,
+        )
+      }
+    })
   })
 })
