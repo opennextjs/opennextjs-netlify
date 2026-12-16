@@ -430,9 +430,6 @@ test<FixtureTestContext>('cacheable route handler is cached on cdn (revalidate=1
   )
 })
 
-// there's a bug where requests accept-encoding header
-// result in corrupted bodies
-// while that bug stands, we want to ignore accept-encoding
 describe('CDN cache headers for 404 responses', () => {
   test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
     await createFixture('simple', ctx)
@@ -497,6 +494,9 @@ describe('RSC cache poisoning: next.config.js rewrite/redirect to a cacheable pa
   }
 })
 
+// there's a bug where requests accept-encoding header
+// result in corrupted bodies
+// while that bug stands, we want to ignore accept-encoding
 test<FixtureTestContext>('rewrites to external addresses dont use compression', async (ctx) => {
   // Since next@16.3.0-canary.98 external rewrites are proxied with `httpxy` instead of the
   // vendored `http-proxy`. `httpxy` only writes the proxied request once the outgoing socket

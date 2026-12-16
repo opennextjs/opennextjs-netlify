@@ -290,6 +290,7 @@ test.skipIf(!nextVersionSatisfies('>=16.0.0-alpha.0'))<FixtureTestContext>(
     expect(load(stale.body)('[data-testid="date-now"]').text()).toBe(freshDate)
 
     // the stale request regenerated the page in the background
+    await new Promise<void>((resolve) => setTimeout(resolve, 100))
     const regenerated = await invokeFunction(ctx, { url })
     const regeneratedDate = load(regenerated.body)('[data-testid="date-now"]').text()
     expect(regenerated.statusCode).toBe(200)

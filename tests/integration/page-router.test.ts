@@ -553,6 +553,27 @@ describe('CDN cache headers', () => {
       }
     })
 
+    // each locale variant gets a fresh fixture, as serving the fallback regenerates the page in the
+    // background and a later request would get the generated page instead
+    for (const { label, url } of [
+      { label: 'implicit default locale', url: '/base/path/fallback-true/not-prerendered' },
+      { label: 'explicit default locale', url: '/base/path/en/fallback-true/not-prerendered' },
+    ]) {
+      test<FixtureTestContext>(`fallback: true page served while the page is generated is not cached (${label})`, async (ctx) => {
+        await createFixture('page-router-base-path-i18n', ctx)
+        await runPlugin(ctx)
+
+        const response = await invokeFunction(ctx, { url })
+        expect(response.statusCode).toBe(200)
+        expect(load(response.body)('[data-testid="loading"]').text()).toBe('Loading...')
+        expect(response.headers['netlify-cdn-cache-control']).toBe(
+          nextVersionSatisfies('>=15.4.0-canary.95')
+            ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
+            : undefined,
+        )
+      })
+    }
+
     test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
       await createFixture('page-router-base-path-i18n', ctx)
       await runPlugin(ctx)
@@ -636,6 +657,12 @@ describe('CDN cache headers', () => {
           isPageData: false,
         },
         {
+          label: 'explicit default locale',
+          url: '/base/path/en/products/redirect-with-revalidate',
+          locale: 'en',
+          isPageData: false,
+        },
+        {
           label: 'non-default locale',
           url: '/base/path/fr/products/redirect-with-revalidate',
           locale: 'fr',
@@ -645,6 +672,12 @@ describe('CDN cache headers', () => {
           label: 'data, default locale',
           url: `/base/path/_next/data/${buildId}/en/products/redirect-with-revalidate.json`,
           locale: 'en',
+          isPageData: true,
+        },
+        {
+          label: 'data, non-default locale',
+          url: `/base/path/_next/data/${buildId}/fr/products/redirect-with-revalidate.json`,
+          locale: 'fr',
           isPageData: true,
         },
       ]) {

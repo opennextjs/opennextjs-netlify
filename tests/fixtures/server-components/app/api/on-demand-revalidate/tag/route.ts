@@ -9,8 +9,12 @@ export async function GET(request: NextRequest) {
   const url = new URL(request.url)
   const tagToRevalidate = url.searchParams.get('tag') ?? 'collection'
 
-  const expire = url.searchParams.get('expire')
-  const profile = expire ? { expire: parseInt(expire) } : url.searchParams.get('profile')
+  const expireParam = url.searchParams.get('expire')
+  const expire = expireParam === null ? undefined : Number(expireParam)
+  if (expire !== undefined && !Number.isFinite(expire)) {
+    return NextResponse.json({ error: 'expire must be a number' }, { status: 400 })
+  }
+  const profile = expire === undefined ? url.searchParams.get('profile') : { expire }
 
   if (profile) {
     revalidateTag(tagToRevalidate, profile)
