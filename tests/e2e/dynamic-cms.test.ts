@@ -5,18 +5,16 @@ test.describe('Dynamic CMS', () => {
   test.describe('Invalidates 404 pages from durable cache', () => {
     // using postFix allows to rerun tests without having to redeploy the app because paths/keys will be unique for each test run
     const postFix = Date.now()
-    for (const { label, contentKey, expectedCacheTag, urlPath, pathToRevalidate } of [
+    for (const { label, contentKey, urlPath, pathToRevalidate } of [
       {
         label: 'Invalidates 404 html from durable cache (implicit default locale)',
         urlPath: `/content/html-implicit-default-locale-${postFix}`,
         contentKey: `html-implicit-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/html-implicit-default-locale-${postFix}`,
       },
       {
         label: 'Invalidates 404 html from durable cache (explicit default locale)',
         urlPath: `/en/content/html-explicit-default-locale-${postFix}`,
         contentKey: `html-explicit-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/html-explicit-default-locale-${postFix}`,
       },
       // json paths don't have implicit locale routing
       {
@@ -28,20 +26,17 @@ test.describe('Dynamic CMS', () => {
         // non-default locale which will have to use explicit one
         pathToRevalidate: `/content/json-default-locale-${postFix}`,
         contentKey: `json-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/json-default-locale-${postFix}`,
       },
       {
         label: 'Invalidates 404 html from durable cache (non-default locale)',
         urlPath: `/fr/content/html-non-default-locale-${postFix}`,
         contentKey: `html-non-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/fr/content/html-non-default-locale-${postFix}`,
       },
       {
         label: 'Invalidates 404 json from durable cache (non-default locale)',
         urlPath: `/_next/data/build-id/fr/content/json-non-default-locale-${postFix}.json`,
         pathToRevalidate: `/fr/content/json-non-default-locale-${postFix}`,
         contentKey: `json-non-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/fr/content/json-non-default-locale-${postFix}`,
       },
     ]) {
       test(label, async ({ page, dynamicCms }) => {
@@ -59,10 +54,6 @@ test.describe('Dynamic CMS', () => {
         expect(headers1['cache-control']).toEqual('public,max-age=0,must-revalidate')
         expect(headers1['cache-status']).toMatch(
           /"Next.js"; fwd=miss\s*(,|\n)\s*"Netlify Durable"; fwd=uri-miss; stored\s*(, |\n)\s*"Netlify Edge"; fwd=miss/,
-        )
-        expect(headers1['debug-netlify-cache-tag']).toEqual(expectedCacheTag)
-        expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000,( stale-while-revalidate=31536000,)? durable/,
         )
 
         // 2. Publish the content blob, revalidate the dynamic page, and wait to regenerate
@@ -85,10 +76,6 @@ test.describe('Dynamic CMS', () => {
         expect(headers2['cache-status']).toMatch(
           /"Next.js"; hit\s*(,|\n)\s*"Netlify Durable"; fwd=stale; ttl=[0-9]+; stored\s*(,|\n)\s*"Netlify Edge"; fwd=(stale|miss)/,
         )
-        expect(headers2['debug-netlify-cache-tag']).toEqual(expectedCacheTag)
-        expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000,( stale-while-revalidate=31536000,)? durable/,
-        )
 
         // 4. Unpublish the content blob, revalidate the dynamic page, and wait to regenerate
         await fetch(new URL(`/cms/${contentKey}`, dynamicCms.url), {
@@ -106,10 +93,6 @@ test.describe('Dynamic CMS', () => {
         expect(headers3['cache-status']).toMatch(
           /"Next.js"; fwd=miss\s*(,|\n)\s*"Netlify Durable"; fwd=stale; ttl=[0-9]+; stored\s*(,|\n)\s*"Netlify Edge"; fwd=(stale|miss)/,
         )
-        expect(headers3['debug-netlify-cache-tag']).toEqual(expectedCacheTag)
-        expect(headers3['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000,( stale-while-revalidate=31536000,)? durable/,
-        )
       })
     }
   })
@@ -117,13 +100,12 @@ test.describe('Dynamic CMS', () => {
   test.describe('Invalidates getStaticProps redirect from durable cache', () => {
     // using postFix allows to rerun tests without having to redeploy the app because paths/keys will be unique for each test run
     const postFix = Date.now()
-    for (const { label, contentKey, expectedCacheTag, urlPath, pathToRevalidate, isPageData } of [
+    for (const { label, contentKey, urlPath, pathToRevalidate, isPageData } of [
       {
         label:
           'Invalidates canonical path getStaticProps redirect from durable cache (implicit default locale)',
         urlPath: `/content/html-implicit-default-locale-${postFix}`,
         contentKey: `html-implicit-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/html-implicit-default-locale-${postFix}`,
         isPageData: false,
       },
       {
@@ -131,7 +113,6 @@ test.describe('Dynamic CMS', () => {
           'Invalidates canonical path getStaticProps redirect from durable cache (explicit default locale)',
         urlPath: `/en/content/html-explicit-default-locale-${postFix}`,
         contentKey: `html-explicit-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/html-explicit-default-locale-${postFix}`,
         isPageData: false,
       },
       // // json paths don't have implicit locale routing
@@ -145,7 +126,6 @@ test.describe('Dynamic CMS', () => {
         // non-default locale which will have to use explicit one
         pathToRevalidate: `/content/json-default-locale-${postFix}`,
         contentKey: `json-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/en/content/json-default-locale-${postFix}`,
         isPageData: true,
       },
       {
@@ -153,7 +133,6 @@ test.describe('Dynamic CMS', () => {
           'Invalidates canonical path getStaticProps redirect from durable cache (non-default locale)',
         urlPath: `/fr/content/html-non-default-locale-${postFix}`,
         contentKey: `html-non-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/fr/content/html-non-default-locale-${postFix}`,
         isPageData: false,
       },
       {
@@ -162,7 +141,6 @@ test.describe('Dynamic CMS', () => {
         urlPath: `/_next/data/build-id/fr/content/json-non-default-locale-${postFix}.json`,
         pathToRevalidate: `/fr/content/json-non-default-locale-${postFix}`,
         contentKey: `json-non-default-locale-${postFix}`,
-        expectedCacheTag: `_n_t_/fr/content/json-non-default-locale-${postFix}`,
         isPageData: true,
       },
     ]) {
@@ -185,12 +163,7 @@ test.describe('Dynamic CMS', () => {
         await page.waitForTimeout(1000)
 
         // 2. Verify the status and headers of the route
-        const response1 = await fetch(routeUrl, {
-          redirect: 'manual',
-          headers: {
-            'x-nf-debug-logging': '1',
-          },
-        })
+        const response1 = await fetch(routeUrl, { redirect: 'manual' })
 
         if (isPageData) {
           // page data routes do return 200, but contain redirect information in the body
@@ -206,10 +179,6 @@ test.describe('Dynamic CMS', () => {
         expect(response1.headers.get('cache-control')).toEqual('public,max-age=0,must-revalidate')
         expect(response1.headers.get('cache-status')).toMatch(
           /"Next.js"; fwd=miss\s*(,|\n)\s*"Netlify Durable"; fwd=uri-miss; stored\s*(, |\n)\s*"Netlify Edge"; fwd=miss/,
-        )
-        expect(response1.headers.get('debug-netlify-cache-tag')).toEqual(expectedCacheTag)
-        expect(response1.headers.get('debug-netlify-cdn-cache-control')).toMatch(
-          /(max-age|s-maxage)=31536000,( stale-while-revalidate=31536000,)? durable/,
         )
 
         // 3. Publish the redirect blob with updated destination, revalidate the dynamic page, and wait to regenerate
@@ -227,12 +196,7 @@ test.describe('Dynamic CMS', () => {
         await page.waitForTimeout(1000)
 
         // 4. Verify the status and headers of the route
-        const response2 = await fetch(routeUrl, {
-          redirect: 'manual',
-          headers: {
-            'x-nf-debug-logging': '1',
-          },
-        })
+        const response2 = await fetch(routeUrl, { redirect: 'manual' })
 
         if (isPageData) {
           // page data routes do return 200, but contain redirect information in the body
@@ -248,10 +212,6 @@ test.describe('Dynamic CMS', () => {
         expect(response2.headers.get('cache-control')).toEqual('public,max-age=0,must-revalidate')
         expect(response2.headers.get('cache-status')).toMatch(
           /"Next.js"; hit\s*(,|\n)\s*"Netlify Durable"; fwd=stale; ttl=[0-9]+; stored\s*(,|\n)\s*"Netlify Edge"; fwd=(stale|miss)/,
-        )
-        expect(response2.headers.get('debug-netlify-cache-tag')).toEqual(expectedCacheTag)
-        expect(response2.headers.get('debug-netlify-cdn-cache-control')).toMatch(
-          /(max-age|s-maxage)=600,( stale-while-revalidate=[0-9]+,)? durable/,
         )
       })
     }

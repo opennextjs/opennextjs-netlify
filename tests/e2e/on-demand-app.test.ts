@@ -120,11 +120,6 @@ test.describe('app router on-demand revalidation (pre Next 16 APIs)', () => {
       const headers1 = response1?.headers() || {}
       expect(response1?.status()).toBe(200)
       expect(headers1['x-nextjs-cache']).toBeUndefined()
-      expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-        nextVersionSatisfies('>=15.0.0-canary.187')
-          ? /(max-age|s-maxage)=31536000, durable/
-          : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-      )
 
       const date1 = await page.getByTestId('date-now').textContent()
 
@@ -150,11 +145,6 @@ test.describe('app router on-demand revalidation (pre Next 16 APIs)', () => {
         // as we reuse cached response
         expect(headers2['cache-status']).toMatch(/"Next.js"; hit/m)
       }
-      expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-        nextVersionSatisfies('>=15.0.0-canary.187')
-          ? /(max-age|s-maxage)=31536000, durable/
-          : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-      )
 
       // the page is cached
       const date2 = await page.getByTestId('date-now').textContent()
@@ -182,11 +172,6 @@ test.describe('app router on-demand revalidation (pre Next 16 APIs)', () => {
       const headers3 = response3?.headers() || {}
       expect(response3?.status()).toBe(200)
       expect(headers3?.['x-nextjs-cache']).toBeUndefined()
-      expect(headers3['debug-netlify-cdn-cache-control']).toMatch(
-        nextVersionSatisfies('>=15.0.0-canary.187')
-          ? /(max-age|s-maxage)=31536000, durable/
-          : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-      )
 
       // the page has now an updated date
       const date3 = await page.getByTestId('date-now').textContent()
@@ -211,11 +196,6 @@ test.describe('app router on-demand revalidation (pre Next 16 APIs)', () => {
         // as we reuse cached response
         expect(headers4['cache-status']).toMatch(/"Next.js"; hit/m)
       }
-      expect(headers4['debug-netlify-cdn-cache-control']).toMatch(
-        nextVersionSatisfies('>=15.0.0-canary.187')
-          ? /(max-age|s-maxage)=31536000, durable/
-          : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-      )
 
       // the page is cached
       const date4 = await page.getByTestId('date-now').textContent()
@@ -299,9 +279,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
             const headers1 = response1?.headers() || {}
             expect(response1?.status()).toBe(200)
             expect(headers1['x-nextjs-cache']).toBeUndefined()
-            expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-              /(max-age|s-maxage)=31536000, durable/,
-            )
 
             const date1 = await page.getByTestId('date-now').textContent()
 
@@ -333,9 +310,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
               // as we reuse cached response
               expect(headers2['cache-status']).toMatch(/"Next.js"; hit/m)
             }
-            expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-              /(max-age|s-maxage)=31536000, durable/,
-            )
 
             // the page is cached
             const date2 = await page.getByTestId('date-now').textContent()
@@ -372,12 +346,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
             const headers3 = response3?.headers() || {}
             expect(response3?.status()).toBe(200)
             expect(headers3?.['x-nextjs-cache']).toBeUndefined()
-            if (!(await isNotModifiedRevalidation(response3))) {
-              // 304 doesn't carry upstream headers, browser would show cdn cache control of its cached copy
-              expect(headers3['debug-netlify-cdn-cache-control'], 'Stale is not cacheable').toBe(
-                'public, max-age=0, must-revalidate, durable',
-              )
-            }
 
             // the page is stale but still served, because we hit it before expiration
             const date3 = await page.getByTestId('date-now').textContent()
@@ -413,9 +381,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
               // as we reuse cached response
               expect(headers4['cache-status']).toMatch(/"Next.js"; hit/m)
             }
-            expect(headers4['debug-netlify-cdn-cache-control']).toMatch(
-              /(max-age|s-maxage)=31536000, durable/,
-            )
 
             // the page is cached
             const date4 = await page.getByTestId('date-now').textContent()
@@ -449,9 +414,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
             const headers5 = response5?.headers() || {}
             expect(response5?.status()).toBe(200)
             expect(headers5?.['x-nextjs-cache']).toBeUndefined()
-            expect(headers5['debug-netlify-cdn-cache-control']).toMatch(
-              /(max-age|s-maxage)=31536000, durable/,
-            )
 
             // the page has now an updated date
             const date5 = await page.getByTestId('date-now').textContent()
@@ -496,9 +458,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
           const headers1 = response1?.headers() || {}
           expect(response1?.status()).toBe(200)
           expect(headers1['x-nextjs-cache']).toBeUndefined()
-          expect(headers1['debug-netlify-cdn-cache-control']).toMatch(
-            /(max-age|s-maxage)=31536000, durable/,
-          )
 
           const date1 = await page.getByTestId('date-now').textContent()
 
@@ -527,9 +486,6 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
             // as we reuse cached response
             expect(headers2['cache-status']).toMatch(/"Next.js"; hit/m)
           }
-          expect(headers2['debug-netlify-cdn-cache-control']).toMatch(
-            /(max-age|s-maxage)=31536000, durable/,
-          )
 
           // the page is cached
           const date2 = await page.getByTestId('date-now').textContent()

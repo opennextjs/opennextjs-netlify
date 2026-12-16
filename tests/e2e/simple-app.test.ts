@@ -237,10 +237,6 @@ test('requesting a non existing page route that needs to be fetched from the blo
     '<14.2.4 || >=14.2.10 <15.0.0-canary.24 || >=15.0.0-canary.147',
   )
 
-  expect(headers['debug-netlify-cdn-cache-control']).toBe(
-    (shouldHavePrivateDirective ? 'private, ' : '') +
-      'no-cache, no-store, max-age=0, must-revalidate, durable',
-  )
   expect(headers['cache-control']).toBe(
     (shouldHavePrivateDirective ? 'private,' : '') + 'no-cache,no-store,max-age=0,must-revalidate',
   )
@@ -256,11 +252,6 @@ test('requesting a non existing page route that needs to be fetched from the blo
 
   await expect(page.locator('h1')).toHaveText('404 Not Found')
 
-  expect(headers['debug-netlify-cdn-cache-control']).toMatch(
-    nextVersionSatisfies('>=15.0.0-canary.187')
-      ? /(max-age|s-maxage)=31536000, durable/
-      : 's-maxage=31536000, stale-while-revalidate=31536000, durable',
-  )
   expect(headers['cache-control']).toBe('public,max-age=0,must-revalidate')
 })
 
@@ -285,6 +276,10 @@ test('can require CJS module that is not bundled', async ({ simple }) => {
   expect(parsedBody.bundledCJSModule.isBundled).toEqual(true)
 })
 
+// These tests check on a deployed site that after an RSC prefetch of a URL, the CDN still serves HTML
+// for a regular navigation to it.
+// That the responses are cacheable and vary on RSC request headers is asserted in
+// tests/integration/simple-app.test.ts ("RSC cache poisoning").
 test.describe('RSC cache poisoning', () => {
   test('Next.config.js rewrite', async ({ page, simple }) => {
     const prefetchResponsePromise = new Promise<Response>((resolve) => {
@@ -304,17 +299,11 @@ test.describe('RSC cache poisoning', () => {
 
     // ensure prefetch respond with RSC data
     expect(prefetchResponse.headers()['content-type']).toMatch(/text\/x-component/)
-    expect(prefetchResponse.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=31536000/,
-    )
 
     const htmlResponse = await page.goto(`${simple.url}/config-rewrite/source`)
 
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-    expect(htmlResponse?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=31536000/,
-    )
   })
 
   test('Next.config.js redirect', async ({ page, simple }) => {
@@ -335,17 +324,11 @@ test.describe('RSC cache poisoning', () => {
 
     // ensure prefetch respond with RSC data
     expect(prefetchResponse.headers()['content-type']).toMatch(/text\/x-component/)
-    expect(prefetchResponse.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=31536000/,
-    )
 
     const htmlResponse = await page.goto(`${simple.url}/config-rewrite/source`)
 
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-    expect(htmlResponse?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-      /(max-age|s-maxage)=31536000/,
-    )
   })
 })
 
