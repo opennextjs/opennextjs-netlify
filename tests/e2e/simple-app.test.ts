@@ -325,10 +325,11 @@ test.describe('RSC cache poisoning', () => {
     // ensure prefetch respond with RSC data
     expect(prefetchResponse.headers()['content-type']).toMatch(/text\/x-component/)
 
-    const htmlResponse = await page.goto(`${simple.url}/config-rewrite/source`)
+    const htmlResponse = await page.goto(`${simple.url}/config-redirect/source`)
 
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+    expect(new URL(htmlResponse?.url() ?? '').pathname).toBe('/config-redirect/dest')
   })
 })
 
