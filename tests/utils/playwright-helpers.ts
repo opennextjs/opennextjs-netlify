@@ -166,3 +166,22 @@ export async function isNotModifiedRevalidation(response: Response | null): Prom
   const etag = normalizeETag((await response.allHeaders())['etag'])
   return Boolean(ifNoneMatch && etag && ifNoneMatch === etag)
 }
+
+/**
+ * Repeats the request that produced a navigation response, outside of the browser cache, so the
+ * response comes from the CDN and its `cache-status` shows where it was served from (repeat
+ * browser navigations can be conditional requests answered with a 304, see
+ * `isNotModifiedRevalidation`). The browser's `accept-encoding` is sent because the CDN cache
+ * varies on it.
+ */
+export async function refetchWithoutBrowserCache(response: Response | null) {
+  if (!response) {
+    throw new Error('No response to refetch')
+  }
+  const acceptEncoding = (await response.request().allHeaders())['accept-encoding']
+  const refetchedResponse = await fetch(response.url(), {
+    headers: acceptEncoding ? { 'accept-encoding': acceptEncoding } : {},
+  })
+  await refetchedResponse.body?.cancel()
+  return refetchedResponse
+}

@@ -1,6 +1,6 @@
 import { expect, Response } from '@playwright/test'
 import { hasNodeMiddlewareSupport, nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
-import { test } from '../utils/playwright-helpers.js'
+import { refetchWithoutBrowserCache, test } from '../utils/playwright-helpers.js'
 import { getImageSize } from 'next/dist/server/image-optimizer.js'
 import type { Fixture } from '../utils/create-e2e-fixture.js'
 
@@ -709,12 +709,10 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
 
-        // navigate again to check the HTML response was cached and is still served for regular navigation
-        const cachedHtmlResponse = await page.goto(
-          `${edgeOrNodeMiddleware.url}/test/rewrite-to-cached-page`,
-        )
-        expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-        expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(
+        // request the page again, outside of the browser cache, to check the HTML response was cached
+        const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+        expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+        expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(
           /"Netlify (Edge|Durable)"; hit/m,
         )
       })
@@ -745,12 +743,10 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
 
-        // navigate again to check the HTML response was cached and is still served for regular navigation
-        const cachedHtmlResponse = await page.goto(
-          `${edgeOrNodeMiddleware.url}/test/redirect-to-cached-page`,
-        )
-        expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-        expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(
+        // request the page again, outside of the browser cache, to check the HTML response was cached
+        const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+        expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+        expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(
           /"Netlify (Edge|Durable)"; hit/m,
         )
       })

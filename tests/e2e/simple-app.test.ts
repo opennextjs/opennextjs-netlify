@@ -1,6 +1,6 @@
 import { expect, type Locator, type Response } from '@playwright/test'
 import { hasDefaultTurbopackBuilds, nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
-import { test } from '../utils/playwright-helpers.js'
+import { refetchWithoutBrowserCache, test } from '../utils/playwright-helpers.js'
 
 const expectImageWasLoaded = async (locator: Locator) => {
   expect(await locator.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBeGreaterThan(0)
@@ -305,10 +305,10 @@ test.describe('RSC cache poisoning', () => {
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
 
-    // navigate again to check the HTML response was cached and is still served for regular navigation
-    const cachedHtmlResponse = await page.goto(`${simple.url}/config-rewrite/source`)
-    expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-    expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(/"Netlify (Edge|Durable)"; hit/m)
+    // request the page again, outside of the browser cache, to check the HTML response was cached
+    const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+    expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+    expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(/"Netlify (Edge|Durable)"; hit/m)
   })
 
   test('Next.config.js redirect', async ({ page, simple }) => {
@@ -336,10 +336,10 @@ test.describe('RSC cache poisoning', () => {
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
     expect(new URL(htmlResponse?.url() ?? '').pathname).toBe('/config-redirect/dest')
 
-    // navigate again to check the HTML response was cached and is still served for regular navigation
-    const cachedHtmlResponse = await page.goto(`${simple.url}/config-redirect/source`)
-    expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-    expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(/"Netlify (Edge|Durable)"; hit/m)
+    // request the page again, outside of the browser cache, to check the HTML response was cached
+    const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+    expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+    expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(/"Netlify (Edge|Durable)"; hit/m)
   })
 })
 
