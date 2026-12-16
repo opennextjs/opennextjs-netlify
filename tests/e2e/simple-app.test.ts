@@ -277,7 +277,7 @@ test('can require CJS module that is not bundled', async ({ simple }) => {
 })
 
 // These tests check on a deployed site that after an RSC prefetch of a URL, the CDN still serves HTML
-// for a regular navigation to it.
+// for a regular navigation to it, and that the HTML response is served from the CDN cache.
 // That the responses are cacheable and vary on RSC request headers is asserted in
 // tests/integration/simple-app.test.ts ("RSC cache poisoning").
 test.describe('RSC cache poisoning', () => {
@@ -304,6 +304,11 @@ test.describe('RSC cache poisoning', () => {
 
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+
+    // navigate again to check the HTML response was cached and is still served for regular navigation
+    const cachedHtmlResponse = await page.goto(`${simple.url}/config-rewrite/source`)
+    expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+    expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(/"Netlify (Edge|Durable)"; hit/m)
   })
 
   test('Next.config.js redirect', async ({ page, simple }) => {
@@ -330,6 +335,11 @@ test.describe('RSC cache poisoning', () => {
     // ensure we get HTML response
     expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
     expect(new URL(htmlResponse?.url() ?? '').pathname).toBe('/config-redirect/dest')
+
+    // navigate again to check the HTML response was cached and is still served for regular navigation
+    const cachedHtmlResponse = await page.goto(`${simple.url}/config-redirect/source`)
+    expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+    expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(/"Netlify (Edge|Durable)"; hit/m)
   })
 })
 

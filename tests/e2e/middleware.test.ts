@@ -675,7 +675,7 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
     })
 
     // These tests check on a deployed site that after an RSC prefetch of a URL, the CDN still serves HTML
-    // for a regular navigation to it.
+    // for a regular navigation to it, and that the HTML response is served from the CDN cache.
     // That the responses are cacheable and vary on RSC request headers is asserted in
     // tests/integration/middleware.test.ts ("RSC cache poisoning").
     test.describe('RSC cache poisoning', () => {
@@ -708,6 +708,15 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+
+        // navigate again to check the HTML response was cached and is still served for regular navigation
+        const cachedHtmlResponse = await page.goto(
+          `${edgeOrNodeMiddleware.url}/test/rewrite-to-cached-page`,
+        )
+        expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+        expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(
+          /"Netlify (Edge|Durable)"; hit/m,
+        )
       })
 
       test('Middleware redirect', async ({ page, edgeOrNodeMiddleware }) => {
@@ -735,6 +744,15 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+
+        // navigate again to check the HTML response was cached and is still served for regular navigation
+        const cachedHtmlResponse = await page.goto(
+          `${edgeOrNodeMiddleware.url}/test/redirect-to-cached-page`,
+        )
+        expect(cachedHtmlResponse?.headers()['content-type']).toMatch(/text\/html/)
+        expect(cachedHtmlResponse?.headers()['cache-status']).toMatch(
+          /"Netlify (Edge|Durable)"; hit/m,
+        )
       })
     })
 
