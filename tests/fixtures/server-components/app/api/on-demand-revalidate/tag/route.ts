@@ -9,7 +9,8 @@ export async function GET(request: NextRequest) {
   const url = new URL(request.url)
   const tagToRevalidate = url.searchParams.get('tag') ?? 'collection'
 
-  const profile = url.searchParams.get('profile')
+  const expire = url.searchParams.get('expire')
+  const profile = expire ? { expire: parseInt(expire) } : url.searchParams.get('profile')
 
   if (profile) {
     revalidateTag(tagToRevalidate, profile)
