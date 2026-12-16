@@ -408,8 +408,7 @@ describe('404 page caching', () => {
 })
 
 // The CDN only reads `netlify-cdn-cache-control` and `netlify-cache-tag` and strips them from the
-// response, so these are only observable from the outside with edge debug output. These tests
-// check them on the server handler response instead.
+// response, so these tests check them on the server handler response instead.
 describe('CDN cache headers', () => {
   const expectedPermanentCdnCacheControl = nextVersionSatisfies('>=15.0.0-canary.187')
     ? /(max-age|s-maxage)=31536000, durable/
