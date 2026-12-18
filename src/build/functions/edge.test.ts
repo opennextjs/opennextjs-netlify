@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest'
 
 import type { PluginContext } from '../plugin-context.js'
 
-import { augmentMatchers, getCaseInsensitiveLocaleRegExpSource } from './edge.js'
+import {
+  augmentMatchers,
+  getCaseInsensitiveLocaleRegExpSource,
+  getNonCanonicalDataUrlPatterns,
+} from './edge.js'
 
 // matchers produced by Next.js for `matcher: ['/admin/:path*', '/api/:path*']` with i18n enabled
 const i18nMatchers = [
@@ -61,5 +65,37 @@ describe('augmentMatchers', () => {
     for (const path of ['/de/admin/secret', '/foo/admin/secret', '/secret', '/en/secret']) {
       expect(matchesAny(patterns, path), `should not match ${path}`).toBe(false)
     }
+  })
+})
+
+const matches = (patterns: string[], path: string) =>
+  patterns.some((pattern) => new RegExp(pattern).test(path))
+
+describe('getNonCanonicalDataUrlPatterns', () => {
+  const matchers = [
+    {
+      regexp:
+        '^(?:\\/(_next\\/data\\/[^/]{1,}))?\\/admin(?:\\/((?:[^\\/#\\?]+?)(?:\\/(?:[^\\/#\\?]+?))*))?(\\.json)?[\\/#\\?]?$',
+    },
+  ]
+  test('selects nested data urls', () => {
+    const patterns = getNonCanonicalDataUrlPatterns(matchers)
+    expect(matches(patterns, '/_next/data/build-id/_next/data/build-id/admin.json.json')).toBe(true)
+    expect(matches(patterns, '/_next/data/build-id/admin.json')).toBe(false)
+    expect(matches(patterns, '/admin')).toBe(false)
+  })
+
+  test('selects data urls outside the base path', () => {
+    const patterns = getNonCanonicalDataUrlPatterns(matchers, '/base')
+    expect(matches(patterns, '/_next/data/build-id/base/admin.json')).toBe(true)
+    expect(matches(patterns, '/base/_next/data/build-id/_next/data/build-id/admin.json.json')).toBe(
+      true,
+    )
+    expect(matches(patterns, '/_next/data/build-id/basement/admin.json')).toBe(false)
+    expect(matches(patterns, '/base/_next/data/build-id/admin.json')).toBe(false)
+  })
+
+  test('adds nothing for matchers that never match data urls', () => {
+    expect(getNonCanonicalDataUrlPatterns([{ regexp: '^\\/custom$' }], '/base')).toEqual([])
   })
 })

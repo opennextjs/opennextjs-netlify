@@ -342,14 +342,34 @@ const createEdgeHandler = async (
 const getHandlerName = ({ name }: Pick<EdgeMiddlewareDefinition, 'name'>): string =>
   `${EDGE_HANDLER_NAME}-${name.replace(/\W/g, '-')}`
 
+// data URLs `canonicalizeDataUrl` rewrites, which no matcher selects the function for
+export const getNonCanonicalDataUrlPatterns = (
+  matchers: EdgeMiddlewareDefinition['matchers'],
+  basePath?: string,
+): string[] => {
+  if (!matchers.some((matcher) => matcher.regexp?.includes('_next\\/data'))) {
+    return []
+  }
+  const base = basePath ? escapeRegExp(basePath) : ''
+  const patterns = [`^${base}\\/_next\\/data\\/[^/]{1,}\\/_next\\/data\\/.*$`]
+  if (base) {
+    patterns.push(`^\\/_next\\/data\\/[^/]{1,}${base}\\/.*$`)
+  }
+  return patterns
+}
+
 const buildHandlerDefinition = (
   ctx: PluginContext,
   def: EdgeOrNodeMiddlewareDefinition,
 ): Array<ManifestFunction> => {
-  return augmentMatchers(def.matchers, ctx).map((matcher) => ({
+  const patterns = [
+    ...augmentMatchers(def.matchers, ctx).map((matcher) => matcher.regexp),
+    ...getNonCanonicalDataUrlPatterns(def.matchers, ctx.buildConfig.basePath),
+  ]
+  return patterns.map((pattern) => ({
     function: getHandlerName({ name: def.name }),
     name: 'Next.js Middleware Handler',
-    pattern: matcher.regexp,
+    pattern,
     generator: `${ctx.pluginName}@${ctx.pluginVersion}`,
   }))
 }

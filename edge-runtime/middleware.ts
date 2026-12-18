@@ -7,7 +7,12 @@ import { InternalHeaders } from './lib/headers.ts'
 import { REQUEST_META_HEADER } from './lib/private-request-meta.ts'
 import { logger, LogLevel } from './lib/logging.ts'
 import { removeInternalCookieHeader } from './lib/middleware.ts'
-import { buildNextRequest, localizeRequest, type RequestData } from './lib/next-request.ts'
+import {
+  buildNextRequest,
+  canonicalizeDataRequest,
+  localizeRequest,
+  type RequestData,
+} from './lib/next-request.ts'
 import { buildResponse, type FetchEventResult } from './lib/response.ts'
 import { isDataPath } from './lib/util.ts'
 import {
@@ -34,6 +39,7 @@ export async function handleMiddleware(
   context: Context,
   nextHandler: NextHandler,
 ) {
+  request = canonicalizeDataRequest(request, (nextConfig as RequestData['nextConfig'])?.basePath)
   const url = new URL(request.url)
 
   // only buildResponse may set this, a client must not be able to pre-populate it (or have
