@@ -187,6 +187,13 @@ export const setVaryHeaders = (
   }
 
   const userNetlifyVary = headers.get('netlify-vary')
+  const userVariesOnQuery = getHeaderValueArray(userNetlifyVary ?? '').some(
+    (directive) => directive.split('=')[0] === 'query',
+  )
+  // only responses from the Next.js cache are known not to depend on the query
+  if (!headers.has('x-nextjs-cache') && !userVariesOnQuery) {
+    netlifyVaryValues.query.push(ALL_VARIATIONS)
+  }
   if (userNetlifyVary) {
     // respect user's header and append them
     const directives = getHeaderValueArray(userNetlifyVary)
@@ -301,7 +308,8 @@ export const setCacheControlHeaders = (
   }
 
   if (status === 404) {
-    if (request.url.endsWith('.php')) {
+    const { pathname } = new URL(request.url)
+    if (pathname.endsWith('.php')) {
       // temporary CDN Cache Control handling for bot probes on PHP files
       // https://linear.app/netlify/issue/FRB-1344/prevent-excessive-ssr-invocations-due-to-404-routes
       headers.set('cache-control', 'public, max-age=0, must-revalidate')
@@ -311,7 +319,7 @@ export const setCacheControlHeaders = (
 
     if (
       process.env.CACHE_404_PAGE &&
-      request.url.endsWith('/404') &&
+      pathname.endsWith('/404') &&
       ['GET', 'HEAD'].includes(request.method)
     ) {
       // handle CDN Cache Control on 404 Page responses

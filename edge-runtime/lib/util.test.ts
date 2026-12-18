@@ -1,5 +1,12 @@
 import { assertEquals } from 'https://deno.land/std@0.175.0/testing/asserts.ts'
-import { addLocale, isDataPath, normalizeDataUrl, relativizeURL, rewriteDataPath } from './util.ts'
+import {
+  addLocale,
+  canonicalizeDataUrl,
+  isDataPath,
+  normalizeDataUrl,
+  relativizeURL,
+  rewriteDataPath,
+} from './util.ts'
 
 Deno.test('addLocale', async (t) => {
   await t.step('adds the locale to a path without one', () => {
@@ -123,6 +130,54 @@ Deno.test('isDataPath', async (t) => {
   await t.step('does not match paths that only contain .json', () => {
     // middleware only parses /_next/data URLs ending in .json as data requests
     assertEquals(isDataPath('/_next/data/build-id/page.json/extra'), false)
+  })
+})
+
+Deno.test('canonicalizeDataUrl', async (t) => {
+  await t.step('unwraps nested data urls', () => {
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/build-id/_next/data/build-id/page.json.json'),
+      '/_next/data/build-id/page.json',
+    )
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/a/_next/data/a/_next/data/a/page.json.json.json'),
+      '/_next/data/a/page.json',
+    )
+    assertEquals(
+      canonicalizeDataUrl('/base/_next/data/build-id/_next/data/build-id/page.json.json', '/base'),
+      '/base/_next/data/build-id/page.json',
+    )
+  })
+
+  await t.step('moves the base path in front of the data url', () => {
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/build-id/base/page.json', '/base'),
+      '/base/_next/data/build-id/page.json',
+    )
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/build-id/base/_next/data/build-id/page.json.json', '/base'),
+      '/base/_next/data/build-id/page.json',
+    )
+  })
+
+  await t.step('leaves other paths alone', () => {
+    for (const path of [
+      '/_next/data/build-id/page.json',
+      '/_next/data/build-id/_next/data/build-id/page',
+      '/page',
+      '/base/_next/data/build-id/page.json',
+      '/_next/data/build-id/base/page',
+    ]) {
+      assertEquals(canonicalizeDataUrl(path, '/base'), path)
+    }
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/build-id/basement/page.json', '/base'),
+      '/_next/data/build-id/basement/page.json',
+    )
+    assertEquals(
+      canonicalizeDataUrl('/_next/data/build-id/base/page.json'),
+      '/_next/data/build-id/base/page.json',
+    )
   })
 })
 

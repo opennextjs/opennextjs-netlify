@@ -34,7 +34,7 @@ describe('headers', () => {
 
     describe('should set "netlify-vary" header', () => {
       test('with expected default value', () => {
-        const headers = new Headers()
+        const headers = new Headers({ 'x-nextjs-cache': 'HIT' })
         const request = new Request(defaultUrl)
         vi.spyOn(headers, 'set')
 
@@ -50,7 +50,7 @@ describe('headers', () => {
         const givenHeaders = {
           vary: 'Accept, Accept-Language',
         }
-        const headers = new Headers(givenHeaders)
+        const headers = new Headers({ ...givenHeaders, 'x-nextjs-cache': 'HIT' })
         const request = new Request(defaultUrl)
         vi.spyOn(headers, 'set')
 
@@ -63,7 +63,7 @@ describe('headers', () => {
       })
 
       test('with no languages if i18n config has localeDetection disabled', () => {
-        const headers = new Headers()
+        const headers = new Headers({ 'x-nextjs-cache': 'HIT' })
         const request = new Request(defaultUrl)
         const config = {
           ...defaultConfig,
@@ -84,7 +84,7 @@ describe('headers', () => {
       })
 
       test('with no languages if path is root index', () => {
-        const headers = new Headers()
+        const headers = new Headers({ 'x-nextjs-cache': 'HIT' })
         const request = new Request(`${defaultUrl}/another/path`)
         const config = {
           ...defaultConfig,
@@ -104,7 +104,7 @@ describe('headers', () => {
       })
 
       test('with expected languages if i18n config has locales', () => {
-        const headers = new Headers()
+        const headers = new Headers({ 'x-nextjs-cache': 'HIT' })
         const request = new Request(defaultUrl)
         const config = {
           ...defaultConfig,
@@ -124,7 +124,7 @@ describe('headers', () => {
       })
 
       test('with expected languages if i18n config has locales and basePath matches the current path', () => {
-        const headers = new Headers()
+        const headers = new Headers({ 'x-nextjs-cache': 'HIT' })
         const request = new Request(`${defaultUrl}/base/path`)
         const config = {
           ...defaultConfig,
@@ -146,6 +146,7 @@ describe('headers', () => {
 
       test('with user defined Netlify-Vary (catch-all query) being included', () => {
         const headers = new Headers({
+          'x-nextjs-cache': 'HIT',
           'Netlify-Vary': 'query,header=x-custom-header,language=es,country=es,cookie=ab_test',
         })
         const request = new Request(`${defaultUrl}/base/path`)
@@ -169,6 +170,7 @@ describe('headers', () => {
 
       test('with user defined Netlify-Vary (manual query variation) being included', () => {
         const headers = new Headers({
+          'x-nextjs-cache': 'HIT',
           'Netlify-Vary':
             'query=item_id|page|per_page,header=x-custom-header,language=es,country=es,cookie=ab_test',
         })
@@ -194,6 +196,7 @@ describe('headers', () => {
 
     test('with vary headers provided by Next.js before 15.3.0', () => {
       const headers = new Headers({
+        'x-nextjs-cache': 'HIT',
         // before https://github.com/vercel/next.js/pull/77797 Next.js was producing following headers
         Vary: 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url',
       })
@@ -210,6 +213,7 @@ describe('headers', () => {
 
     test('with vary headers provided by Next.js before 15.3.0 and user defined Netlify-vary', () => {
       const headers = new Headers({
+        'x-nextjs-cache': 'HIT',
         // before https://github.com/vercel/next.js/pull/77797 Next.js was producing following headers
         Vary: 'RSC, Next-Router-State-Tree, Next-Router-Prefetch, Next-Router-Segment-Prefetch, Next-Url',
         'Netlify-Vary':
@@ -223,6 +227,32 @@ describe('headers', () => {
       expect(headers.set).toBeCalledWith(
         'netlify-vary',
         'query=__nextDataReq|_rsc|item_id|page|per_page,header=x-nextjs-data|x-next-debug-logging|next-router-prefetch|next-router-segment-prefetch|next-router-state-tree|next-url|rsc|x-custom-header,language=es,cookie=__prerender_bypass|__next_preview_data|ab_test,country=es',
+      )
+    })
+
+    test('keeps a user defined query variation when the response is not from the Next.js cache', () => {
+      const headers = new Headers({ 'netlify-vary': 'query=item_id' })
+      const request = new Request(`${defaultUrl}/search?item_id=1&utm_source=x`)
+      vi.spyOn(headers, 'set')
+
+      setVaryHeaders(headers, request, defaultConfig)
+
+      expect(headers.set).toBeCalledWith(
+        'netlify-vary',
+        'query=__nextDataReq|_rsc|item_id,header=x-nextjs-data|x-next-debug-logging|next-router-prefetch|next-router-segment-prefetch|next-router-state-tree|next-url|rsc,cookie=__prerender_bypass|__next_preview_data',
+      )
+    })
+
+    test('varies on the whole query when the response is not from the Next.js cache', () => {
+      const headers = new Headers({ 'cache-control': 'public, s-maxage=300' })
+      const request = new Request(`${defaultUrl}/search?q=a`)
+      vi.spyOn(headers, 'set')
+
+      setVaryHeaders(headers, request, defaultConfig)
+
+      expect(headers.set).toBeCalledWith(
+        'netlify-vary',
+        'query,header=x-nextjs-data|x-next-debug-logging|next-router-prefetch|next-router-segment-prefetch|next-router-state-tree|next-url|rsc,cookie=__prerender_bypass|__next_preview_data',
       )
     })
   })
@@ -491,6 +521,17 @@ describe('headers', () => {
       expect(response.headers.set).toHaveBeenNthCalledWith(
         2,
         'netlify-cdn-cache-control',
+        'max-age=31536000, durable',
+      )
+    })
+
+    test('should not set permanent "netlify-cdn-cache-control" if only the query of a 404 ends in .php', () => {
+      const request = new Request(`${defaultUrl}/missing?x=.php`)
+      const response = new Response(null, { status: 404 })
+
+      setCacheControlHeaders(response, request, createRequestContext())
+
+      expect(response.headers.get('netlify-cdn-cache-control')).not.toBe(
         'max-age=31536000, durable',
       )
     })

@@ -2,7 +2,7 @@ import type { NetlifyPluginOptions } from '@netlify/build'
 import type { NextConfigComplete } from 'next/dist/server/config-shared.js'
 import { beforeEach, describe, expect, test, TestContext } from 'vitest'
 
-import { setImageConfig } from './image-cdn.js'
+import { generateRegexFromPattern, setImageConfig } from './image-cdn.js'
 import { PluginContext, type RequiredServerFilesManifest } from './plugin-context.js'
 
 type ImageCDNTestContext = TestContext & {
@@ -102,5 +102,68 @@ describe('Image CDN', () => {
         },
       ]),
     )
+  })
+})
+
+const allows = (pattern: string, url: string, options?: { port?: string; search?: string }) =>
+  new RegExp(generateRegexFromPattern(pattern, options)).test(url)
+
+describe('generateRegexFromPattern', () => {
+  test('allows urls on the pattern host', () => {
+    expect(allows('https://**.example.com/**', 'https://a.example.com/x.png')).toBe(true)
+    expect(allows('https://**.example.com/**', 'https://a.b.example.com/x.png?w=1')).toBe(true)
+    expect(allows('http?(s)://example.com/**', 'http://example.com/x.png')).toBe(true)
+  })
+
+  test('refuses urls that only look like they are on the pattern host', () => {
+    for (const url of [
+      'https://evil.test#.example.com/x.png',
+      'https://evil.test?.example.com/x.png',
+      'https://evil.test\\.example.com/x.png',
+      'https://user@evil.test@a.example.com/x.png',
+      'https://evil.test/a.example.com/x.png',
+    ]) {
+      expect(allows('https://**.example.com/**', url), url).toBe(false)
+    }
+  })
+
+  test('refuses other ports when the pattern sets an empty or specific port', () => {
+    expect(
+      allows('https://**.example.com/**', 'https://a.example.com:8443/x.png', { port: '' }),
+    ).toBe(false)
+    expect(allows('https://**.example.com/**', 'https://a.example.com/x.png', { port: '' })).toBe(
+      true,
+    )
+    expect(
+      allows('https://**.example.com:8443/**', 'https://a.example.com:8443/x.png', {
+        port: '8443',
+      }),
+    ).toBe(true)
+  })
+
+  test('matches the query exactly when the pattern sets search', () => {
+    const options = { search: '' }
+    expect(allows('https://a.example.com/**', 'https://a.example.com/x.png', options)).toBe(true)
+    expect(allows('https://a.example.com/**', 'https://a.example.com/x.png?sig=1', options)).toBe(
+      false,
+    )
+    expect(
+      allows('https://a.example.com/**', 'https://a.example.com/x.png?v=1', { search: '?v=1' }),
+    ).toBe(true)
+    expect(
+      allows('https://a.example.com/**', 'https://a.example.com/x.png?v=2', { search: '?v=1' }),
+    ).toBe(false)
+  })
+
+  test('refuses encoded dot segments in the path', () => {
+    expect(
+      allows(
+        'https://example.com/account123/**',
+        'https://example.com/account123/%2e%2e/account999/x.png',
+      ),
+    ).toBe(false)
+    expect(
+      allows('https://example.com/account123/**', 'https://example.com/account123/x.png'),
+    ).toBe(true)
   })
 })

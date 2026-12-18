@@ -17,6 +17,24 @@ export function normalizeDataUrl(urlPath: string) {
   return urlPath
 }
 
+// Next.js also serves nested and outside-basePath data URLs, rewrite them to the usual form
+export function canonicalizeDataUrl(pathname: string, basePath?: string) {
+  let path = pathname
+  if (basePath && !path.startsWith(`${basePath}/`)) {
+    const outside = path.match(/^(\/_next\/data\/[^/]+)(\/.*\.json)$/)
+    if (outside && outside[2].startsWith(`${basePath}/`)) {
+      path = `${basePath}${outside[1]}${outside[2].slice(basePath.length)}`
+    }
+  }
+  const prefix = basePath && path.startsWith(`${basePath}/`) ? basePath : ''
+  let rest = path.slice(prefix.length)
+  let nested
+  while ((nested = rest.match(/^\/_next\/data\/[^/]+(\/_next\/data\/.+)\.json$/))) {
+    rest = nested[1]
+  }
+  return `${prefix}${rest}`
+}
+
 /**
  * Whether middleware sees this as a data URL. Next.js parses /_next/data paths ending in .json that
  * way, with or without the `x-nextjs-data` header.
