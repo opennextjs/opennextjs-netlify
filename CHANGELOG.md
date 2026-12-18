@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.16.13](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.12...v5.16.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* handle pages under /index in data urls, prerendering and cache tags ([#3653](https://github.com/opennextjs/opennextjs-netlify/issues/3653)) ([c8fcef1](https://github.com/opennextjs/opennextjs-netlify/commit/c8fcef1334c33c42cb60f06120c419ab1d94e3b9))
+* run middleware for nested and outside-basePath data urls, vary uncached responses on query, tighten image remote patterns ([#3654](https://github.com/opennextjs/opennextjs-netlify/issues/3654)) ([01a0137](https://github.com/opennextjs/opennextjs-netlify/commit/01a01372dc1671e9a3f18022fb4c6471b744987f))
+
 ## [5.16.12](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.11...v5.16.12) (2026-12-15)
 
 
