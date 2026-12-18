@@ -9,6 +9,7 @@ import { type FixtureTestContext } from '../utils/contexts.js'
 import { createFixture, invokeFunction, runPlugin, runPluginStep } from '../utils/fixture.js'
 import {
   decodeBlobKeyToRoute,
+  encodeBlobKeyForRoute,
   generateRandomObjectID,
   getBlobEntries,
   startMockBlobStore,
@@ -42,6 +43,7 @@ test<FixtureTestContext>('requesting a non existing page route that needs to be 
   expect(routes.filter((route) => route !== longProductRoute).sort()).toEqual([
     '/fallback-true/[slug]',
     '/fallback-true/prerendered',
+    decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
     '/products/prerendered',
     '/products/プリレンダリング',
     '/products/事前レンダリング,test',

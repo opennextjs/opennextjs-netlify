@@ -3,6 +3,7 @@ import {
   addLocale,
   canonicalizeDataUrl,
   isDataPath,
+  normalizeDataUrl,
   relativizeURL,
   rewriteDataPath,
 } from './util.ts'
@@ -177,5 +178,52 @@ Deno.test('canonicalizeDataUrl', async (t) => {
       canonicalizeDataUrl('/_next/data/build-id/base/page.json'),
       '/_next/data/build-id/base/page.json',
     )
+  })
+})
+
+Deno.test('normalizeDataUrl', async (t) => {
+  await t.step('normalizes a data url to its page', () => {
+    assertEquals(normalizeDataUrl('/_next/data/build-id/secret.json'), '/secret')
+    assertEquals(normalizeDataUrl('/_next/data/build-id/blog/post.json'), '/blog/post')
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index.json'), '/')
+  })
+
+  await t.step('strips exactly one leading index segment, like Next.js', () => {
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index/secret.json'), '/secret')
+    assertEquals(
+      normalizeDataUrl('/_next/data/build-id/index/index/profile.json'),
+      '/index/profile',
+    )
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index/index.json'), '/index')
+  })
+
+  await t.step('leaves non data urls alone', () => {
+    assertEquals(normalizeDataUrl('/index/secret'), '/index/secret')
+  })
+})
+
+Deno.test('rewriteDataPath with index routes', async (t) => {
+  await t.step('rewrites to a page starting with /index', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/foo.json',
+      newRoute: '/index/bar',
+    })
+    assertEquals(result, '/_next/data/build-id/index/index/bar.json')
+  })
+
+  await t.step('rewrites from a page starting with /index', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/index/index/profile.json',
+      newRoute: '/other',
+    })
+    assertEquals(result, '/_next/data/build-id/other.json')
+  })
+
+  await t.step('rewrites an aliased data url', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/index/secret.json',
+      newRoute: '/secret',
+    })
+    assertEquals(result, '/_next/data/build-id/secret.json')
   })
 })

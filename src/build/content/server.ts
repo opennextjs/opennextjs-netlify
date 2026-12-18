@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { join as posixJoin, relative as posixRelative, sep as posixSep } from 'node:path/posix'
 
 import { trace } from '@opentelemetry/api'
@@ -24,7 +24,7 @@ import type { RunConfig } from '../../run/config.js'
 import { RUN_CONFIG_FILE } from '../../run/constants.js'
 import type { PluginContext, RequiredServerFilesManifest } from '../plugin-context.js'
 
-import { routeToFilePath } from './prerendered.js'
+import { getBuildOutputPath } from './prerendered.js'
 
 const tracer = wrapTracer(trace.getTracer('Next runtime'))
 
@@ -111,10 +111,13 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
     // never reads them, while their size scales with the number of prerendered pages and the
     // weight of their props - enough to push large sites over the function size limit.
     const prerenderManifest = await ctx.getPrerenderManifest()
+    const pagesDir = join(srcDir, 'server/pages')
     const prerenderedPageData = new Set(
       Object.entries(prerenderManifest.routes)
         .filter(([, route]) => route.dataRoute?.endsWith('.json'))
-        .map(([route]) => posixJoin('server/pages', `${routeToFilePath(route)}.json`)),
+        .map(([route]) =>
+          toPosixPath(relative(srcDir, `${getBuildOutputPath(pagesDir, route, '.json')}.json`)),
+        ),
     )
 
     const paths = await glob(

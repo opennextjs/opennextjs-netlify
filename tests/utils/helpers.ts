@@ -8,6 +8,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, vi } from 'vitest'
+import { normalizePagePath } from '../../edge-runtime/lib/page-path.ts'
 import {
   getOwnerSourceRoute,
   getRouteCacheKey,
@@ -160,7 +161,7 @@ export const routeCacheKeyFor = ({
   if (nextVersionSatisfies(ROUTE_CACHE_KEY_NEXT_VERSION_RANGE)) {
     return getRouteCacheKey(route, { kind, sourceRoute: getOwnerSourceRoute(sourceRoute, kind) })
   }
-  return route === '/' ? '/index' : route
+  return normalizePagePath(route)
 }
 
 /**

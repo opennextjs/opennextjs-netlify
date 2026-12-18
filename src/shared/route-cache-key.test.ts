@@ -4,7 +4,6 @@ import {
   getOwnerSourceRoute,
   getRouteCacheKey,
   isRouteCacheKey,
-  normalizePagePath,
   routeCacheKeyToPathname,
 } from './route-cache-key.cjs'
 
@@ -50,14 +49,6 @@ describe('getOwnerSourceRoute', () => {
   })
 })
 
-describe('normalizePagePath', () => {
-  it('maps root to /index and leaves other paths', () => {
-    expect(normalizePagePath('/')).toBe('/index')
-    expect(normalizePagePath('/post/1')).toBe('/post/1')
-    expect(normalizePagePath('/[...slug]')).toBe('/[...slug]')
-  })
-})
-
 describe('routeCacheKeyToPathname', () => {
   it('recovers the pathname from a scoped key', () => {
     expect(routeCacheKeyToPathname(`/route-cache/PAGES/${HASH['/post/[id]']}/$/post/1`)).toBe(
@@ -69,8 +60,17 @@ describe('routeCacheKeyToPathname', () => {
     expect(routeCacheKeyToPathname(`/route-cache/PAGES/${HASH['/']}/$/index`)).toBe('/')
   })
 
-  it('returns a plain (unscoped) key unchanged', () => {
+  it('undoes the /index segment Next adds to pages under /index', () => {
+    expect(routeCacheKeyToPathname(`/route-cache/PAGES/${HASH['/']}/$/index/index/account`)).toBe(
+      '/index/account',
+    )
+  })
+
+  it('recovers the pathname from a plain (unscoped) key', () => {
     expect(routeCacheKeyToPathname('/post/1')).toBe('/post/1')
+    expect(routeCacheKeyToPathname('/index')).toBe('/')
+    expect(routeCacheKeyToPathname('/index/index/account')).toBe('/index/account')
+    expect(routeCacheKeyToPathname('/index/[slug]')).toBe('/index/[slug]')
     expect(isRouteCacheKey('/post/1')).toBe(false)
   })
 })
