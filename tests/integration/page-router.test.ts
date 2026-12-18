@@ -16,7 +16,7 @@ import {
   trackBlobServerGetsForKey,
 } from '../utils/helpers.js'
 import { TAG_REVALIDATION_MARKER_KEY } from '../../src/run/handlers/tags-handler.cjs'
-import { nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
+import { hasDefaultTurbopackBuilds, nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
 
 // Disable the verbose logging of the lambda-local runtime
 getLogger().level = 'alert'
@@ -719,7 +719,10 @@ test<FixtureTestContext>('Should prerender pages under /index', async (ctx) => {
 
   const response = await invokeFunction(ctx, { url: '/index/account' })
   expect(response.statusCode).toBe(200)
-  expect(response.headers?.['cache-status']).toMatch(/"Next.js"; hit/)
-  expect(response.headers?.['netlify-cache-tag']).toBe('_N_T_/index/account')
+  // with webpack Next.js adds one /index too many to the cache key (`next start` misses it too)
+  if (hasDefaultTurbopackBuilds()) {
+    expect(response.headers?.['cache-status']).toMatch(/"Next.js"; hit/)
+    expect(response.headers?.['netlify-cache-tag']).toBe('_N_T_/index/account')
+  }
   expect(load(response.body)('[data-testid="title"]').text()).toBe('Prerendered page under /index')
 })
