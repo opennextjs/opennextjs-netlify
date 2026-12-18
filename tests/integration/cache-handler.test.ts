@@ -55,6 +55,7 @@ describe('page router', () => {
     expect(routes.filter((route) => route !== longProductRoute).sort()).toEqual([
       '/fallback-true/[slug]',
       '/fallback-true/prerendered',
+      decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
       '/products/prerendered',
       '/products/プリレンダリング',
       '/products/事前レンダリング,test',

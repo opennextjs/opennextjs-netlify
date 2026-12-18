@@ -701,3 +701,25 @@ describe('CDN cache headers', () => {
     })
   })
 })
+
+test<FixtureTestContext>('Should prerender pages under /index', async (ctx) => {
+  await createFixture('page-router', ctx)
+  await runPlugin(ctx)
+
+  const blob = await ctx.blobStore.get(
+    encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' }),
+    { type: 'json' },
+  )
+  expect(load(blob.value.html)('[data-testid="title"]').text()).toBe(
+    'Prerendered page under /index',
+  )
+  expect(blob.value.pageData).toMatchObject({
+    pageProps: { title: 'Prerendered page under /index' },
+  })
+
+  const response = await invokeFunction(ctx, { url: '/index/account' })
+  expect(response.statusCode).toBe(200)
+  expect(response.headers?.['cache-status']).toMatch(/"Next.js"; hit/)
+  expect(response.headers?.['netlify-cache-tag']).toBe('_N_T_/index/account')
+  expect(load(response.body)('[data-testid="title"]').text()).toBe('Prerendered page under /index')
+})

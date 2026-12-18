@@ -1,3 +1,5 @@
+import { denormalizePagePath, normalizePagePath } from './page-path.ts'
+
 /**
  * Normalize a data URL into a route path.
  * @see https://github.com/vercel/next.js/blob/25e0988e7c9033cb1503cbe0c62ba5de2e97849c/packages/next/src/shared/lib/router/utils/get-next-pathname-info.ts#L69-L76
@@ -9,7 +11,7 @@ export function normalizeDataUrl(urlPath: string) {
       .replace(/\.json/, '')
       .split('/')
 
-    urlPath = paths[1] !== 'index' ? `/${paths.slice(1).join('/')}` : '/'
+    urlPath = denormalizePagePath(`/${paths.slice(1).join('/')}`)
   }
 
   return urlPath
@@ -126,7 +128,7 @@ export function rewriteDataPath({
   basePath?: string
 }) {
   const dataUrlWithoutBasePath = removeBasePath(dataUrl, basePath)
-  const newRoutePath = stripTrailingSlash(normalizeIndex(newRoute))
+  const newRoutePath = normalizePagePath(stripTrailingSlash(newRoute))
 
   // Rebuild from the `/_next/data/<buildId>` prefix. Replacing the old route as a substring would
   // also match inside the build id, e.g. route `/a` in `/_next/data/abc123/a.json`.
