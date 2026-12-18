@@ -131,6 +131,26 @@ export const augmentMatchers = (
   })
 }
 
+const DATA_ROUTE_PREFIX = '(?:\\/(_next\\/data\\/[^/]{1,}))?'
+const INDEXED_DATA_ROUTE_PREFIX = '\\/(_next\\/data\\/[^/]{1,})\\/index'
+
+// Next.js serves `/_next/data/<id>/index/foo.json` as `/foo`. A `/` matcher also catches the
+// `/index` page's data url, which only runs middleware more often.
+export const addIndexedDataRouteMatchers = (
+  matchers: EdgeMiddlewareDefinition['matchers'],
+): EdgeMiddlewareDefinition['matchers'] =>
+  matchers.flatMap((matcher) =>
+    matcher.regexp?.includes(DATA_ROUTE_PREFIX)
+      ? [
+          matcher,
+          {
+            ...matcher,
+            regexp: matcher.regexp.replace(DATA_ROUTE_PREFIX, INDEXED_DATA_ROUTE_PREFIX),
+          },
+        ]
+      : [matcher],
+  )
+
 const writeHandlerFile = async (
   ctx: PluginContext,
   { matchers, name }: EdgeOrNodeMiddlewareDefinition,
@@ -368,21 +388,21 @@ export const createEdgeHandlers = async (ctx: PluginContext) => {
       runtime: 'edge',
       functionDefinition: edgeDefinition,
       name: edgeDefinition.name,
-      matchers: fixEdgeRuntimeTurbopackMatcherJsonPart(edgeDefinition.matchers),
+      matchers: addIndexedDataRouteMatchers(
+        fixEdgeRuntimeTurbopackMatcherJsonPart(edgeDefinition.matchers),
+      ),
     }
   })
 
   // Node middleware
   const functionsConfigManifest = await ctx.getFunctionsConfigManifest()
-  if (
-    functionsConfigManifest?.functions?.['/_middleware'] &&
-    nodeMiddlewareDefinitionHasMatcher(functionsConfigManifest?.functions?.['/_middleware'])
-  ) {
+  const nodeMiddlewareDefinition = functionsConfigManifest?.functions?.['/_middleware']
+  if (nodeMiddlewareDefinition && nodeMiddlewareDefinitionHasMatcher(nodeMiddlewareDefinition)) {
     middlewareDefinitions.push({
       runtime: 'nodejs',
-      functionDefinition: functionsConfigManifest?.functions?.['/_middleware'],
+      functionDefinition: nodeMiddlewareDefinition,
       name: NODE_MIDDLEWARE_NAME,
-      matchers: functionsConfigManifest?.functions?.['/_middleware']?.matchers,
+      matchers: addIndexedDataRouteMatchers(nodeMiddlewareDefinition.matchers),
     })
   }
 

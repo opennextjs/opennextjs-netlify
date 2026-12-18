@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 
+import { denormalizePagePath, normalizePagePath } from '../../edge-runtime/lib/page-path.ts'
+
 // Mirror of Next.js' `server/lib/route-cache-key.ts` (added in 15.5.27 / 16.3.8).
 // From those versions on, the incremental cache scopes every response cache key by the owning route
 // before handing it to a custom cache handler, so we must produce the same key when seeding
@@ -28,26 +30,6 @@ export interface RouteCacheOwner {
   kind: RouteCacheKind
   /** The route that owns the entry: Pages route pathname / App page, e.g. `/post/[id]`. */
   sourceRoute: string
-}
-
-// Matches Next's `isDynamicRoute` closely enough for `normalizePagePath`: a path segment wrapped in
-// square brackets (`[id]`, `[...slug]`, `[[...slug]]`).
-const DYNAMIC_SEGMENT = /\/\[[^/]+?](?=\/|$)/
-
-function ensureLeadingSlash(page: string): string {
-  return page.startsWith('/') ? page : `/${page}`
-}
-
-/**
- * Port of Next's `normalizePagePath` (`shared/lib/page-path/normalize-page-path`). `getRouteCacheKey`
- * applies it to the request pathname, so we must match it exactly.
- */
-export function normalizePagePath(page: string): string {
-  return /^\/index(\/|$)/.test(page) && !DYNAMIC_SEGMENT.test(page)
-    ? `/index${page}`
-    : page === '/'
-      ? '/index'
-      : ensureLeadingSlash(page)
 }
 
 /**
@@ -86,18 +68,12 @@ export function isRouteCacheKey(key: string): boolean {
 }
 
 /**
- * Recover the request pathname from a scoped route-cache key, for deriving path-based cache tags.
- * `/route-cache/PAGES/<hash>/$/post/1` -> `/post/1`; the `$/index` root maps back to `/`.
- * Returns the key unchanged if it isn't a scoped key.
+ * Recover the request pathname from a cache key, for deriving path-based cache tags.
  */
 export function routeCacheKeyToPathname(key: string): string {
   if (!isRouteCacheKey(key)) {
-    return key
+    return denormalizePagePath(key)
   }
   const marker = key.indexOf('/$/')
-  if (marker === -1) {
-    return key
-  }
-  const pathname = key.slice(marker + 2)
-  return pathname === '/index' ? '/' : pathname
+  return marker === -1 ? key : denormalizePagePath(key.slice(marker + 2))
 }

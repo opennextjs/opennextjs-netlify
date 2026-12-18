@@ -343,7 +343,7 @@ function normalizeLocalizedTarget({
   return targetUrl.toString()
 }
 
-async function cloneRequest(url, request: Request) {
+async function cloneRequest(url: string | URL, request: Request) {
   // This is not ideal, but streaming to an external URL doesn't work
   const body = request.body && !request.bodyUsed ? await request.arrayBuffer() : undefined
   return new Request(url, {

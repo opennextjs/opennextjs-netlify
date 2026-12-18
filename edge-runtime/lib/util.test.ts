@@ -1,5 +1,5 @@
 import { assertEquals } from 'https://deno.land/std@0.175.0/testing/asserts.ts'
-import { addLocale, isDataPath, relativizeURL, rewriteDataPath } from './util.ts'
+import { addLocale, isDataPath, normalizeDataUrl, relativizeURL, rewriteDataPath } from './util.ts'
 
 Deno.test('addLocale', async (t) => {
   await t.step('adds the locale to a path without one', () => {
@@ -123,5 +123,52 @@ Deno.test('isDataPath', async (t) => {
   await t.step('does not match paths that only contain .json', () => {
     // middleware only parses /_next/data URLs ending in .json as data requests
     assertEquals(isDataPath('/_next/data/build-id/page.json/extra'), false)
+  })
+})
+
+Deno.test('normalizeDataUrl', async (t) => {
+  await t.step('normalizes a data url to its page', () => {
+    assertEquals(normalizeDataUrl('/_next/data/build-id/secret.json'), '/secret')
+    assertEquals(normalizeDataUrl('/_next/data/build-id/blog/post.json'), '/blog/post')
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index.json'), '/')
+  })
+
+  await t.step('strips exactly one leading index segment, like Next.js', () => {
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index/secret.json'), '/secret')
+    assertEquals(
+      normalizeDataUrl('/_next/data/build-id/index/index/profile.json'),
+      '/index/profile',
+    )
+    assertEquals(normalizeDataUrl('/_next/data/build-id/index/index.json'), '/index')
+  })
+
+  await t.step('leaves non data urls alone', () => {
+    assertEquals(normalizeDataUrl('/index/secret'), '/index/secret')
+  })
+})
+
+Deno.test('rewriteDataPath with index routes', async (t) => {
+  await t.step('rewrites to a page starting with /index', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/foo.json',
+      newRoute: '/index/bar',
+    })
+    assertEquals(result, '/_next/data/build-id/index/index/bar.json')
+  })
+
+  await t.step('rewrites from a page starting with /index', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/index/index/profile.json',
+      newRoute: '/other',
+    })
+    assertEquals(result, '/_next/data/build-id/other.json')
+  })
+
+  await t.step('rewrites an aliased data url', () => {
+    const result = rewriteDataPath({
+      dataUrl: '/_next/data/build-id/index/secret.json',
+      newRoute: '/secret',
+    })
+    assertEquals(result, '/_next/data/build-id/secret.json')
   })
 })
