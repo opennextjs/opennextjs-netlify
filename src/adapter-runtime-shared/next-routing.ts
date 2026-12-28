@@ -318,7 +318,14 @@ export async function answerWithoutCompute(
   }
 
   if (resolution.middlewareResponded && middlewareResponse) {
-    return apply(middlewareResponse)
+    // `next.config` headers apply to it too, but middleware ran after them, so its own win
+    const response = apply(middlewareResponse)
+    for (const key of new Set(middlewareResponse.headers.keys())) {
+      if (key !== 'set-cookie') {
+        response.headers.set(key, middlewareResponse.headers.get(key)!)
+      }
+    }
+    return response
   }
 
   const { status, resolvedHeaders } = resolution
