@@ -91,6 +91,27 @@ export async function verifyAdvancedAPIRoutes(ctx: PluginContext) {
   }
 }
 
+// the `next` version our types come from may not know the Go runtime yet
+const isGo = ({ runtime }: { runtime: string }) => runtime === 'go'
+
+/** Go route handlers and a Go proxy (`experimental.goRoutes`) are binaries our functions can't run. */
+export function verifyNoGoOutputs(ctx: PluginContext) {
+  if (!ctx.adapterOutput) {
+    return
+  }
+  const { appRoutes, middleware } = ctx.adapterOutput.outputs
+  const unsupported = [
+    ...appRoutes.filter(isGo).map(({ pathname }) => `${pathname} (route.go)`),
+    ...(middleware && isGo(middleware) ? ['Proxy (proxy.go)'] : []),
+  ]
+
+  if (unsupported.length !== 0) {
+    ctx.failBuild(
+      `@netlify/plugin-nextjs does not support Next.js route handlers or Proxy written in Go. Please rewrite the following in JavaScript or TypeScript:\n${unsupported.map((name) => ` - ${name}`).join('\n')}`,
+    )
+  }
+}
+
 const formDetectionRegex = /<form[^>]*?\s(netlify|data-netlify)[=>\s]/
 
 export async function verifyNetlifyFormsWorkaround(ctx: PluginContext) {

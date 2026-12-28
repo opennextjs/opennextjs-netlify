@@ -24,6 +24,7 @@ import { setSkewProtection } from './build/skew-protection.js'
 import {
   verifyAdvancedAPIRoutes,
   verifyNetlifyFormsWorkaround,
+  verifyNoGoOutputs,
   verifyPublishDir,
 } from './build/verification.js'
 
@@ -96,6 +97,7 @@ export const onBuild = async (options: NetlifyPluginOptions) => {
       return Promise.all([copyStaticExport(ctx), setHeadersConfig(ctx), setImageConfig(ctx)])
     }
 
+    verifyNoGoOutputs(ctx)
     await verifyAdvancedAPIRoutes(ctx)
     await verifyNetlifyFormsWorkaround(ctx)
 
