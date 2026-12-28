@@ -25,6 +25,7 @@ import {
 } from './manifest.js'
 import { resumePrerender } from './ppr.js'
 import { FetchSink, type Outcome, type ResponseSink } from './sink.js'
+import { getStoredBody } from './stored-body.js'
 import type { InvokeOptions, ProduceRequest, StoredCache } from './types.js'
 
 // like Next's isBot (shared/lib/router/utils/is-bot.ts): the app's `htmlLimitedBots`, which the
@@ -342,10 +343,10 @@ export async function servePrerenderGroup(
       )
     }
     if (shellVariant) {
-      const response = new Response(
-        request.method === 'HEAD' ? null : Buffer.from(shellVariant.body, 'base64'),
-        { status: shellVariant.status, headers: shellVariant.headers },
-      )
+      const response = new Response(getStoredBody(request.method, shellVariant), {
+        status: shellVariant.status,
+        headers: shellVariant.headers,
+      })
       return sink.send(
         response,
         shellCache ? { kind: 'stored', cache: shellCache } : { kind: 'shell' },
@@ -408,9 +409,9 @@ export async function servePrerenderGroup(
     }
   }
 
-  const response = new Response(
-    request.method === 'HEAD' ? null : Buffer.from(stored.body, 'base64'),
-    { status: stored.status, headers: stored.headers },
-  )
+  const response = new Response(getStoredBody(request.method, stored), {
+    status: stored.status,
+    headers: stored.headers,
+  })
   return sink.send(response, { kind: 'stored', cache: getStoredCache(blob, stored, nextCache) })
 }
