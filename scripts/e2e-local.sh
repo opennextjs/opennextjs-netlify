@@ -120,6 +120,7 @@ export NEXT_TEST_MODE=deploy
 export NEXT_TEST_DEPLOY_SCRIPT_PATH="$ADAPTER_DIR/scripts/e2e-deploy.sh"
 export NEXT_TEST_DEPLOY_LOGS_SCRIPT_PATH="$ADAPTER_DIR/scripts/e2e-logs.sh"
 export NEXT_TEST_CLEANUP_SCRIPT_PATH="$ADAPTER_DIR/scripts/e2e-cleanup.sh"
+export NEXT_TEST_DEPLOY_RUNTIME_LOGS_SCRIPT_PATH="$ADAPTER_DIR/scripts/e2e-runtime-logs.sh"
 export IS_TURBOPACK_TEST=1
 # adapter-e2e.yml sets it in adapter mode: tests and gates then expect adapter behavior
 if [ -n "${NETLIFY_NEXT_EXPERIMENTAL_ADAPTER:-}" ]; then
