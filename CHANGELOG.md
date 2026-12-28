@@ -1,5 +1,86 @@
 # Changelog
 
+## [5.16.13](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.12...v5.16.13) (2026-12-18)
+
+
+### Bug Fixes
+
+* handle pages under /index in data urls, prerendering and cache tags ([#3653](https://github.com/opennextjs/opennextjs-netlify/issues/3653)) ([c8fcef1](https://github.com/opennextjs/opennextjs-netlify/commit/c8fcef1334c33c42cb60f06120c419ab1d94e3b9))
+* run middleware for nested and outside-basePath data urls, vary uncached responses on query, tighten image remote patterns ([#3654](https://github.com/opennextjs/opennextjs-netlify/issues/3654)) ([01a0137](https://github.com/opennextjs/opennextjs-netlify/commit/01a01372dc1671e9a3f18022fb4c6471b744987f))
+
+## [5.16.12](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.11...v5.16.12) (2026-12-15)
+
+
+### Bug Fixes
+
+* bundle server/manifests files ([#3649](https://github.com/opennextjs/opennextjs-netlify/issues/3649)) ([172229d](https://github.com/opennextjs/opennextjs-netlify/commit/172229de3f33c8d8c5bc755ec7b7571f3f05026a))
+* never publish a distDir that is inside the public directory ([1fb39c6](https://github.com/opennextjs/opennextjs-netlify/commit/1fb39c6b478d2dc21be8329cf528b8a78882d7bc))
+* test every value of a repeated query key in middleware matchers ([1fb39c6](https://github.com/opennextjs/opennextjs-netlify/commit/1fb39c6b478d2dc21be8329cf528b8a78882d7bc))
+
+## [5.16.11](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.10...v5.16.11) (2026-12-07)
+
+
+### Bug Fixes
+
+* treat /_next/data requests as data requests at the edge, like next start ([#3636](https://github.com/opennextjs/opennextjs-netlify/issues/3636)) ([e71cf8a](https://github.com/opennextjs/opennextjs-netlify/commit/e71cf8a194392b62e98e31730b286512a93a63ab))
+
+## [5.16.10](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.9...v5.16.10) (2026-11-30)
+
+
+### Bug Fixes
+
+* restore server-timing header for x-next-debug-logging requests ([#3637](https://github.com/opennextjs/opennextjs-netlify/issues/3637)) ([95828dd](https://github.com/opennextjs/opennextjs-netlify/commit/95828ddaba79b5e374b7831ef7ff05dbf37cf7ef))
+
+## [5.16.9](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.8...v5.16.9) (2026-11-23)
+
+
+### Bug Fixes
+
+* don't redirect _next/data requests with skipMiddlewareUrlNormalize and trailingSlash ([#3628](https://github.com/opennextjs/opennextjs-netlify/issues/3628)) ([71a0323](https://github.com/opennextjs/opennextjs-netlify/commit/71a0323973442eedd866a44b6983ff3f116cdb28))
+* pin initURL ([#3625](https://github.com/opennextjs/opennextjs-netlify/issues/3625)) ([f165035](https://github.com/opennextjs/opennextjs-netlify/commit/f165035f8280e98caad70f22b2c68442348caba1))
+
+## [5.16.8](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.7...v5.16.8) (2026-11-17)
+
+
+### Bug Fixes
+
+* run middleware for i18n locale casing ([#3622](https://github.com/opennextjs/opennextjs-netlify/issues/3622)) ([7ee37e9](https://github.com/opennextjs/opennextjs-netlify/commit/7ee37e98db735d971e7b8012f5390259afa6bbcb))
+
+## [5.16.7](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.6...v5.16.7) (2026-11-13)
+
+
+### Bug Fixes
+
+* copy per-page turbopack manifests into the netlify function ([#3617](https://github.com/opennextjs/opennextjs-netlify/issues/3617)) ([a0371d8](https://github.com/opennextjs/opennextjs-netlify/commit/a0371d80b0e379d20b95540e8abc3a3e55b58721))
+
+## [5.16.6](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.5...v5.16.6) (2026-11-03)
+
+
+### Bug Fixes
+
+* strip internal x-middleware-set-cookie header from responses ([#3609](https://github.com/opennextjs/opennextjs-netlify/issues/3609)) ([8e8a0c8](https://github.com/opennextjs/opennextjs-netlify/commit/8e8a0c8836367cb6b265c64d547c86804fbc3953))
+
+## [5.16.5](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.4...v5.16.5) (2026-10-28)
+
+
+### Bug Fixes
+
+* create server dir before patching functions-config-manifest.json ([#3599](https://github.com/opennextjs/opennextjs-netlify/issues/3599)) ([f9d5a0e](https://github.com/opennextjs/opennextjs-netlify/commit/f9d5a0e1af1daab8a680aae2bd8c3ffe96b505aa))
+
+## [5.16.4](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.3...v5.16.4) (2026-10-20)
+
+
+### Bug Fixes
+
+* regenerate tag-stale pages during cdn background revalidation ([#3583](https://github.com/opennextjs/opennextjs-netlify/issues/3583)) ([a1506a8](https://github.com/opennextjs/opennextjs-netlify/commit/a1506a84342dea1561e6322fe6b9349fe165ffae))
+
+## [5.16.3](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.2...v5.16.3) (2026-10-19)
+
+
+### Bug Fixes
+
+* encode app router's tags when purging cache ([#3591](https://github.com/opennextjs/opennextjs-netlify/issues/3591)) ([0628d0d](https://github.com/opennextjs/opennextjs-netlify/commit/0628d0d74ff8cd67756055c53b0f625898a20b46))
+
 ## [5.16.2](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.1...v5.16.2) (2026-10-05)
 
 

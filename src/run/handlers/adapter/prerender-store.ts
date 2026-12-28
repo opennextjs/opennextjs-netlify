@@ -12,7 +12,7 @@ import {
 } from '../../../shared/blob-types.cjs'
 import { getMemoizedKeyValueStoreBackedByRegionalBlobStore } from '../../storage/storage.cjs'
 import { getLogger, isBackgroundRevalidationRequest } from '../request-context.cjs'
-import { encodeCacheTag, isAnyTagStaleOrExpired, purgeEdgeCache } from '../tags-handler.cjs'
+import { isAnyTagStaleOrExpired, purgeEdgeCache, toCdnCacheTag } from '../tags-handler.cjs'
 
 import { getNextCacheTags } from './finalize.js'
 import { invokeHandler } from './invoke.js'
@@ -193,7 +193,7 @@ function getStoredCache(
   return {
     revalidate: blob.revalidate,
     expire: blob.expire,
-    tags: nextCacheTags ? getNextCacheTags(nextCacheTags) : blob.tags.map(encodeCacheTag),
+    tags: nextCacheTags ? getNextCacheTags(nextCacheTags) : blob.tags.map(toCdnCacheTag),
     lastModified: nextCache === 'MISS' ? undefined : blob.lastModified,
     nextCache,
   }
@@ -266,7 +266,7 @@ export async function servePrerenderGroup(
       onDemandToken: group.entry.bypassToken,
     })
     // `res.revalidate()` resolves with this response: callers expect the CDN to be fresh by then
-    await purgeEdgeCache(blob.tags.map(encodeCacheTag))
+    await purgeEdgeCache(blob.tags.map(toCdnCacheTag))
     nextCache = 'MISS'
   } else if (blob) {
     const age = (Date.now() - blob.lastModified) / 1000

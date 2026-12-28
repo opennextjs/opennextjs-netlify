@@ -82,7 +82,9 @@ describe('page router', () => {
     expect(routes.filter((route) => route !== longProductRoute).sort()).toEqual([
       '/fallback-true/[slug]',
       '/fallback-true/prerendered',
+      decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
       '/products/prerendered',
+      '/products/プリレンダリング',
       '/products/事前レンダリング,test',
       // the adapter output has a prerender (404.html) for the `notFound: true` page
       ...(isAdapterMode ? ['/static/not-found'] : []),
@@ -451,11 +453,14 @@ describe('plugin', () => {
         '/api/static/second',
         '/api/zero-length-response',
         '/index',
+        '/product/プリレンダリング',
         '/product/事前レンダリング,test',
         '/revalidate-fetch',
         '/static-fetch-1',
         '/static-fetch-2',
         '/static-fetch-3',
+        '/static-fetch-long-revalidate',
+        '/static-fetch-tag-with-space',
         '/static-fetch/1',
         '/static-fetch/2',
         // adapter mode publishes static HTML to the CDN instead of blobs

@@ -3,8 +3,24 @@ import { makeRe } from 'picomatch'
 
 import { PluginContext } from './plugin-context.js'
 
-function generateRegexFromPattern(pattern: string): string {
-  return makeRe(pattern).source
+const escapeRegExp = (value: string) => value.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&')
+
+// The Image CDN matches the whole URL string, so pin the host, port and query like Next.js does
+export function generateRegexFromPattern(
+  pattern: string,
+  { port, search }: { port?: string; search?: string } = {},
+): string {
+  const host = '[^/?#\\\\@:]*'
+  const authority =
+    port === undefined ? `${host}(?::\\d+)?` : port ? `${host}:${escapeRegExp(port)}` : host
+  const guards = [
+    `(?=[^/?#]*\\/\\/${authority}(?:\\/|$))`,
+    `(?![^?#]*\\/(?:\\.|%2[eE]){1,2}(?:[/?#]|$))`,
+  ]
+  if (search !== undefined) {
+    guards.push(`(?=[^?#]*${escapeRegExp(search)}(?:#.*)?$)`)
+  }
+  return makeRe(pattern).source.replace(/^\^/, () => `^${guards.join('')}`)
 }
 
 /**
@@ -79,7 +95,10 @@ export const setImageConfig = async (ctx: PluginContext): Promise<void> => {
 
         try {
           ctx.netlifyConfig.images.remote_images.push(
-            generateRegexFromPattern(combinedRemotePattern),
+            generateRegexFromPattern(combinedRemotePattern, {
+              port,
+              search: (remotePattern as RemotePattern & { search?: string }).search,
+            }),
           )
         } catch (error) {
           ctx.failBuild(

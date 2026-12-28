@@ -28,13 +28,13 @@ import {
 
 import { getLogger, getRequestContext } from './request-context.cjs'
 import {
-  encodeCacheTag,
   isAnyTagStaleOrExpired,
   markTagsAsStaleAndPurgeEdgeCache,
   prefetchTagRevalidationMarker,
   purgeEdgeCache,
   type RevalidateTagDurations,
   type TagStaleOrExpiredStatus,
+  toCdnCacheTag,
 } from './tags-handler.cjs'
 import { getTracer, recordWarning, withActiveSpan } from './tracer.cjs'
 
@@ -44,14 +44,10 @@ let memoizedPrerenderManifest: PrerenderManifest
 
 /**
  * Pages Router entries have no cache-tag header, so we synthesize the implicit path tag Next uses for
- * on-demand revalidation (`res.revalidate` / `revalidatePath`), which is derived from the request
- * pathname. From Next 15.5.27 / 16.3.8 the cache key handed to us is route-scoped, so recover the
- * pathname first; `/index` maps back to `/` (both for the scoped root and the legacy `/index` key).
+ * on-demand revalidation (`res.revalidate`), which is derived from the request pathname.
  */
-const getPagesRouterImplicitTag = (key: string): string => {
-  const pathname = routeCacheKeyToPathname(key)
-  return `_N_T_${pathname === '/index' ? '/' : encodeCacheTag(pathname)}`
-}
+const getPagesRouterImplicitTag = (key: string): string =>
+  toCdnCacheTag(`_N_T_${routeCacheKeyToPathname(key)}`)
 
 export class NetlifyCacheHandler implements CacheHandlerForMultipleVersions {
   options: CacheHandlerContext
@@ -177,7 +173,7 @@ export class NetlifyCacheHandler implements CacheHandlerForMultipleVersions {
       if (cacheValue.kind !== 'REDIRECT' && cacheValue.headers?.[NEXT_CACHE_TAGS_HEADER]) {
         const cacheTags = (cacheValue.headers[NEXT_CACHE_TAGS_HEADER] as string)
           .split(/,|%2c/gi)
-          .map(encodeCacheTag)
+          .map(toCdnCacheTag)
         requestContext.responseCacheTags = cacheTags
       } else if (
         ((cacheValue.kind === 'PAGE' || cacheValue.kind === 'PAGES') &&
@@ -329,6 +325,26 @@ export class NetlifyCacheHandler implements CacheHandlerForMultipleVersions {
 
       if (expiredByTags) {
         span?.addEvent('Expired', { expiredByTags, key, ttl })
+        return null
+      }
+
+      if (getRequestContext()?.isBackgroundRevalidation && staleByTags) {
+        // Tag invalidation is independent of the numeric TTL checked above. Background
+        // revalidation must regenerate the entry instead of serving the tag-stale payload.
+        // Foreground requests still fall through and signal SWR via markCacheEntryStaleByTags.
+        // Return before capturing response metadata or mutating the entry.
+        span?.addEvent('Discarding tag-stale entry due to SWR background revalidation request', {
+          key,
+          ttl,
+        })
+        getLogger()
+          .withFields({
+            ttl,
+            key,
+          })
+          .debug(
+            `[NetlifyCacheHandler.get] Discarding tag-stale entry due to SWR background revalidation request: ${key}`,
+          )
         return null
       }
 

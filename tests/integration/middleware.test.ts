@@ -1,3 +1,6 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
 import { v4 } from 'uuid'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { type FixtureTestContext } from '../utils/contexts.js'
@@ -6,8 +9,10 @@ import {
   EDGE_MIDDLEWARE_FUNCTION_NAME,
   EDGE_MIDDLEWARE_SRC_FUNCTION_NAME,
   NODE_MIDDLEWARE_FUNCTION_NAME,
+  getNetlifyVaryHeaderNames,
   invokeEdgeFunction,
   invokeFunction,
+  invokeFunctionAsRSCRequest,
   runPlugin,
 } from '../utils/fixture.js'
 import { generateRandomObjectID, isAdapterMode, startMockBlobStore } from '../utils/helpers.js'
@@ -192,6 +197,125 @@ for (const {
         expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
         expect(origin.calls).toBe(1)
       })
+    })
+
+    // Next.js mirrors cookies into the internal x-middleware-set-cookie header. Unlike set-cookie,
+    // it's readable with fetch()/XHR, so it would expose HttpOnly cookie values if it reached the client
+    describe('cookies set by middleware', () => {
+      const expectCookieWithoutInternalHeader = (response: Response) => {
+        const setCookie = response.headers.get('set-cookie')
+        expect(setCookie).toContain('session=http-only-value')
+        expect(setCookie).toMatch(/;\s*HttpOnly/i)
+        expect(response.headers.get('x-middleware-set-cookie')).toBeNull()
+        // catches the value leaking through any other header too, e.g. if Next.js renames it
+        expect(
+          [...response.headers].filter(
+            ([name, value]) => name !== 'set-cookie' && value.includes('http-only-value'),
+          ),
+        ).toEqual([])
+      }
+
+      test<FixtureTestContext>('are not exposed in an internal header for responses returned by middleware', async (ctx) => {
+        await createFixture('middleware', ctx)
+        await runPlugin(ctx, runPluginConstants)
+
+        const origin = new LocalServer()
+        ctx.cleanup?.push(() => origin.stop())
+
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: '/test/set-cookie/direct',
+        })
+
+        expect(await response.json()).toEqual({ ok: true })
+        expectCookieWithoutInternalHeader(response)
+        expect(origin.calls).toBe(0)
+      })
+
+      test<FixtureTestContext>('are not exposed in an internal header for redirects', async (ctx) => {
+        await createFixture('middleware', ctx)
+        await runPlugin(ctx, runPluginConstants)
+
+        const origin = new LocalServer()
+        ctx.cleanup?.push(() => origin.stop())
+
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          redirect: 'manual',
+          url: '/test/set-cookie/redirect',
+        })
+
+        expect(response.status).toBe(307)
+        expect(new URL(response.headers.get('location') as string, 'http://n').pathname).toBe(
+          '/other',
+        )
+        expectCookieWithoutInternalHeader(response)
+        expect(origin.calls).toBe(0)
+      })
+
+      test<FixtureTestContext>('are not exposed in an internal header for external rewrites', async (ctx) => {
+        await createFixture('middleware', ctx)
+        await runPlugin(ctx, runPluginConstants)
+
+        const external = await LocalServer.run(async (req, res) => {
+          res.write('Hello from external host!')
+          res.end()
+        })
+        ctx.cleanup?.push(() => external.stop())
+
+        const origin = new LocalServer()
+        ctx.cleanup?.push(() => origin.stop())
+
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: `/test/set-cookie/rewrite-external?external-url=http://localhost:${external.port}/some-path`,
+        })
+
+        expect(await response.text()).toBe('Hello from external host!')
+        expectCookieWithoutInternalHeader(response)
+        expect(origin.calls).toBe(0)
+      })
+
+      // The internal header is read to forward the cookies to the origin, so it must only be removed
+      // after that. Next.js only sets it since 14.2.8.
+      for (const { kind, originPath } of [
+        { kind: 'next', originPath: '/test/set-cookie/next' },
+        { kind: 'rewrite-internal', originPath: '/rewrite-target' },
+      ]) {
+        test.skipIf(!nextVersionSatisfies('>=14.2.8'))<FixtureTestContext>(
+          `are still forwarded to the origin for ${kind}`,
+          async (ctx) => {
+            await createFixture('middleware', ctx)
+            await runPlugin(ctx, runPluginConstants)
+
+            let originRequest: { url?: string; cookie?: string } | undefined
+            const origin = await LocalServer.run(async (req, res) => {
+              originRequest = { url: req.url, cookie: req.headers.cookie }
+              // mergeMiddlewareCookies already removed the middleware's own copy, so this checks that
+              // the header is also removed from the origin's response returned by the edge function
+              res.setHeader('x-middleware-set-cookie', 'session=http-only-value; Path=/; HttpOnly')
+              res.write('Hello from origin!')
+              res.end()
+            })
+            ctx.cleanup?.push(() => origin.stop())
+
+            const response = await invokeEdgeFunction(ctx, {
+              functions: [edgeFunctionNameRoot],
+              origin,
+              url: `/test/set-cookie/${kind}`,
+            })
+
+            expect(await response.text()).toBe('Hello from origin!')
+            expect(originRequest?.url).toBe(originPath)
+            expect(originRequest?.cookie).toContain('session=http-only-value')
+            expectCookieWithoutInternalHeader(response)
+            expect(origin.calls).toBe(1)
+          },
+        )
+      }
     })
 
     describe('rewrite', () => {
@@ -431,6 +555,48 @@ for (const {
         expect(origin.calls).toBe(2)
       })
 
+      test<FixtureTestContext>('should generate edge function patterns matching locales in any letter case', async (ctx) => {
+        await createFixture('middleware-conditions', ctx)
+        await runPlugin(ctx, runPluginConstants)
+
+        const manifest = JSON.parse(
+          await readFile(join(ctx.cwd, '.netlify/edge-functions/manifest.json'), 'utf8'),
+        )
+        const patterns: RegExp[] = manifest.functions
+          .filter(({ function: name }: { function: string }) => name === edgeFunctionNameRoot)
+          .map(({ pattern }: { pattern: string }) => new RegExp(pattern))
+
+        for (const path of [
+          '/hello',
+          '/en/hello',
+          '/EN/hello',
+          '/nL/hello',
+          '/api/foo',
+          '/FR/api/foo',
+          '/_next/data/build-id/EN/hello.json',
+        ]) {
+          expect(
+            patterns.some((pattern) => pattern.test(path)),
+            `edge function should match ${path}`,
+          ).toBe(true)
+        }
+        // only locale is matched case-insensitively, rest of the path is case-sensitive
+        for (const path of [
+          '/invalid/hello',
+          '/ens/hello',
+          '/about',
+          '/HELLO',
+          '/EN/HELLO',
+          '/API/foo',
+          '/EN/API/foo',
+        ]) {
+          expect(
+            patterns.some((pattern) => pattern.test(path)),
+            `edge function should not match ${path}`,
+          ).toBe(false)
+        }
+      })
+
       test<FixtureTestContext>('should handle locale matching correctly', async (ctx) => {
         await createFixture('middleware-conditions', ctx)
         await runPlugin(ctx, runPluginConstants)
@@ -444,7 +610,20 @@ for (const {
 
         ctx.cleanup?.push(() => origin.stop())
 
-        for (const path of ['/hello', '/en/hello', '/nl/hello', '/nl/about']) {
+        for (const path of [
+          '/hello',
+          '/en/hello',
+          '/nl/hello',
+          '/nl/about',
+          // Next.js matches locales case-insensitively
+          '/EN/hello',
+          '/Nl/hello',
+          // Next.js adds default locale to `/api` paths too before matching middleware
+          '/api/foo',
+          '/en/api/foo',
+          '/EN/api/foo',
+          '/FR/api/foo',
+        ]) {
           const response = await invokeEdgeFunction(ctx, {
             functions: [edgeFunctionNameRoot],
             origin,
@@ -459,7 +638,17 @@ for (const {
           expect(response.status).toBe(200)
         }
 
-        for (const path of ['/invalid/hello', '/hello/invalid', '/about', '/en/about']) {
+        for (const path of [
+          '/invalid/hello',
+          '/hello/invalid',
+          '/about',
+          '/en/about',
+          // only locale is matched case-insensitively, rest of the path is case-sensitive
+          '/HELLO',
+          '/EN/HELLO',
+          '/API/foo',
+          '/EN/API/foo',
+        ]) {
           const response = await invokeEdgeFunction(ctx, {
             functions: [edgeFunctionNameRoot],
             origin,
@@ -493,12 +682,12 @@ for (const {
 
         ctx.cleanup?.push(() => origin.stop())
 
-        const redirectLocation = response.headers.get('x-nextjs-redirect')
-
+        // like `next start`, a /_next/data request is a data request even without the header, so the
+        // redirect is left to the client router
         expect(response.status).toBe(307)
-        expect(redirectLocation, 'added a location header').toBeTypeOf('string')
+        expect(response.headers.get('location'), 'no location header').toBeNull()
         expect(
-          new URL(redirectLocation as string, 'http://n').pathname,
+          new URL(response.headers.get('x-nextjs-redirect') as string, 'http://n').pathname,
           'redirected to the correct path',
         ).toEqual('/other')
         expect(response.headers.get('x-header-from-redirect'), 'hello').toBe('hello')
@@ -523,12 +712,12 @@ for (const {
 
         ctx.cleanup?.push(() => origin.stop())
 
-        const redirectLocation = response.headers.get('x-nextjs-redirect')
-
+        // like `next start`, a /_next/data request is a data request even without the header, so the
+        // redirect is left to the client router
         expect(response.status).toBe(307)
-        expect(redirectLocation, 'added a location header').toBeTypeOf('string')
+        expect(response.headers.get('location'), 'no location header').toBeNull()
         expect(
-          new URL(redirectLocation as string, 'http://n').pathname,
+          new URL(response.headers.get('x-nextjs-redirect') as string, 'http://n').pathname,
           'redirected to the correct path',
         ).toEqual('/other')
         expect(response.headers.get('x-header-from-redirect'), 'hello').toBe('hello')
@@ -597,6 +786,90 @@ for (const {
         expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
       })
 
+      test<FixtureTestContext>('middleware should rewrite data requests without x-nextjs-data header to data route', async (ctx) => {
+        // The rewrite target is the cache key, so routing this to the page would cache JSON as HTML.
+        await createFixture('middleware-pages', ctx)
+        await runPlugin(ctx, runPluginConstants)
+        const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
+          res.write(
+            JSON.stringify({
+              url: req.url,
+              headers: req.headers,
+            }),
+          )
+          res.end()
+        })
+        ctx.cleanup?.push(() => origin.stop())
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: `/_next/data/build-id/ssr-page.json`,
+        })
+        const res = await response.json()
+        const url = new URL(res.url, 'http://n/')
+        expect(url.pathname).toBe('/_next/data/build-id/ssr-page-2.json')
+        expect(response.status).toBe(200)
+        expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
+      })
+
+      for (const [label, headers] of [
+        ['with', { 'x-nextjs-data': '1' }],
+        ['without', {}],
+      ] as const) {
+        test<FixtureTestContext>(`middleware replacing request headers keeps data requests ${label} x-nextjs-data header on the data route`, async (ctx) => {
+          await createFixture('middleware-pages', ctx)
+          await runPlugin(ctx, runPluginConstants)
+          const origin = await LocalServer.run(async (req, res) => {
+            res.setHeader('content-type', 'application/json')
+            res.write(JSON.stringify({ url: req.url, headers: req.headers }))
+            res.end()
+          })
+          ctx.cleanup?.push(() => origin.stop())
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            headers,
+            origin,
+            url: `/_next/data/build-id/ssr-page-replaced-request-headers.json`,
+          })
+          const res = await response.json()
+          const url = new URL(res.url, 'http://n/')
+          expect(url.pathname).toBe('/_next/data/build-id/ssr-page-2.json')
+          expect(response.status).toBe(200)
+        })
+      }
+
+      for (const [label, url, headers] of [
+        ['page request', '/json/', {}],
+        [
+          'data request with x-nextjs-data header',
+          '/_next/data/build-id/json.json',
+          { 'x-nextjs-data': '1' },
+        ],
+        ['data request without x-nextjs-data header', '/_next/data/build-id/json.json', {}],
+      ] as const) {
+        test<FixtureTestContext>(`should return response produced by middleware for ${label} without calling origin`, async (ctx) => {
+          await createFixture('middleware-pages', ctx)
+          await runPlugin(ctx, runPluginConstants)
+          let originCalls = 0
+          const origin = await LocalServer.run(async (req, res) => {
+            originCalls++
+            res.write(JSON.stringify({ from: 'origin' }))
+            res.end()
+          })
+          ctx.cleanup?.push(() => origin.stop())
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            headers,
+            origin,
+            url,
+          })
+          expect(response.status).toBe(200)
+          expect(await response.json()).toEqual({ from: 'middleware' })
+          expect(originCalls).toBe(0)
+        })
+      }
+
       test<FixtureTestContext>('middleware should leave non-data requests untouched', async (ctx) => {
         await createFixture('middleware-pages', ctx)
         await runPlugin(ctx, runPluginConstants)
@@ -654,6 +927,33 @@ for (const {
         // there is some middleware handling problem where we are not applying additional response headers
         // set in middleware, so skipping assertion for now
         // expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
+      })
+
+      test<FixtureTestContext>('should NOT rewrite un-rewritten data requests without x-nextjs-data header to page route', async (ctx) => {
+        await createFixture('middleware-pages', ctx)
+        await runPlugin(ctx, runPluginConstants)
+        const origin = await LocalServer.run(async (req, res) => {
+          res.setHeader('content-type', 'application/json')
+          res.write(
+            JSON.stringify({
+              url: req.url,
+              headers: req.headers,
+            }),
+          )
+          res.end()
+        })
+        ctx.cleanup?.push(() => origin.stop())
+        const response = await invokeEdgeFunction(ctx, {
+          functions: [edgeFunctionNameRoot],
+          origin,
+          url: `/_next/data/build-id/ssg/hello.json`,
+        })
+        const res = await response.json()
+        const url = new URL(res.url, 'http://n/')
+        expect(url.pathname).toBe('/_next/data/build-id/ssg/hello.json')
+        // middleware sees it as a data request, but the origin only gets headers the client sent
+        expect(res.headers['x-nextjs-data']).toBeUndefined()
+        expect(response.status).toBe(200)
       })
 
       test<FixtureTestContext>('should preserve query params in rewritten data requests', async (ctx) => {
@@ -791,6 +1091,52 @@ for (const {
         expect(bodyFr.requestUrlPathname).toBe('/fr/json')
         expect(bodyFr.nextUrlPathname).toBe('/json')
         expect(bodyFr.nextUrlLocale).toBe('fr')
+      })
+
+      test<FixtureTestContext>('should preserve locale in request.nextUrl for api paths', async (ctx) => {
+        await createFixture('middleware-i18n', ctx)
+        await runPlugin(ctx, runPluginConstants)
+        const origin = await LocalServer.run(async (req, res) => {
+          res.write(JSON.stringify({ url: req.url }))
+          res.end()
+        })
+        ctx.cleanup?.push(() => origin.stop())
+
+        for (const { url, requestUrlPathname, nextUrlPathname, nextUrlLocale } of [
+          {
+            url: '/api/json',
+            requestUrlPathname: '/api/json',
+            nextUrlPathname: '/api/json',
+            nextUrlLocale: 'en',
+          },
+          {
+            url: '/en/api/json',
+            requestUrlPathname: '/api/json',
+            nextUrlPathname: '/api/json',
+            nextUrlLocale: 'en',
+          },
+          // API routes are not localized (Next.js serves 404 for `/fr/api/*`), current behavior
+          // is that locale is stripped from request url passed to middleware and default locale is used
+          {
+            url: '/fr/api/json',
+            requestUrlPathname: '/api/json',
+            nextUrlPathname: '/api/json',
+            nextUrlLocale: 'en',
+          },
+        ]) {
+          const response = await invokeEdgeFunction(ctx, {
+            functions: [edgeFunctionNameRoot],
+            origin,
+            url,
+          })
+          expect(response.status, url).toBe(200)
+          expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
+          expect(await response.json(), url).toEqual({
+            requestUrlPathname,
+            nextUrlPathname,
+            nextUrlLocale,
+          })
+        }
       })
 
       test<FixtureTestContext>('should preserve locale in request.nextUrl with skipMiddlewareUrlNormalize', async (ctx) => {
@@ -937,6 +1283,23 @@ for (const {
 // },
 // )
 
+test<FixtureTestContext>('cookies set by edge runtime API routes are not exposed in an internal header', async (ctx) => {
+  await createFixture('middleware-pages', ctx)
+  await runPlugin(ctx)
+
+  const response = await invokeFunction(ctx, { url: '/api/edge-set-cookie/' })
+
+  expect(response.statusCode).toBe(200)
+  expect(response.headers['set-cookie']).toContain('session=http-only-value')
+  expect(response.headers['set-cookie']).toMatch(/;\s*HttpOnly/i)
+  expect(response.headers['x-middleware-set-cookie']).toBeUndefined()
+  expect(
+    Object.entries(response.headers).filter(
+      ([name, value]) => name !== 'set-cookie' && String(value).includes('http-only-value'),
+    ),
+  ).toEqual([])
+})
+
 describe('public URL of a middleware rewrite in the server handler', () => {
   const requestId = '01JTESTREQUESTID0000000000'
   const target = '/api/echo-url?added=1'
@@ -1024,3 +1387,100 @@ describe.skipIf(!isAdapterMode)(
     })
   },
 )
+
+// Regression: since #2957, the server handler keeps a dummy middleware entry to enable
+// `_next/data` normalization. With `skipMiddlewareUrlNormalize` + `trailingSlash`, Next.js
+// skips restoring the trailing slash, causing its own redirect to send data requests to
+// the HTML page with a 308.
+describe('skipMiddlewareUrlNormalize with trailingSlash', () => {
+  const runPluginConstants = { PUBLISH_DIR: '.next-trailing-slash' }
+
+  test<FixtureTestContext>('data requests reaching the server handler are not redirected', async (ctx) => {
+    await createFixture('middleware-i18n-skip-normalize', ctx)
+    await runPlugin(ctx, runPluginConstants)
+
+    for (const [url, slug] of [
+      ['/_next/data/build-id/en/dynamic/test.json', 'test'],
+      ['/_next/data/build-id/fr/dynamic/other.json', 'other'],
+    ]) {
+      const response = await invokeFunction(ctx, { url, headers: { 'x-nextjs-data': '1' } })
+      expect(response.statusCode, url).toBe(200)
+      expect(response.headers.location, url).toBeUndefined()
+      expect(JSON.parse(response.body).pageProps, url).toEqual({ slug })
+    }
+  })
+
+  test<FixtureTestContext>('page requests keep trailing slash behavior', async (ctx) => {
+    await createFixture('middleware-i18n-skip-normalize', ctx)
+    await runPlugin(ctx, runPluginConstants)
+
+    for (const url of ['/dynamic/test/', '/fr/dynamic/test/']) {
+      const response = await invokeFunction(ctx, { url })
+      expect(response.statusCode, url).toBe(200)
+      expect(response.headers['content-type'], url).toMatch(/text\/html/)
+    }
+
+    for (const [url, location] of [
+      ['/dynamic/test', '/dynamic/test/'],
+      ['/fr/dynamic/test', '/fr/dynamic/test/'],
+    ]) {
+      const response = await invokeFunction(ctx, { url })
+      expect(response.statusCode, url).toBe(308)
+      expect(response.headers.location, url).toBe(location)
+    }
+  })
+
+  test<FixtureTestContext>('middleware still receives non-normalized data URLs', async (ctx) => {
+    await createFixture('middleware-i18n-skip-normalize', ctx)
+    await runPlugin(ctx, runPluginConstants)
+    const origin = await LocalServer.run(async (req, res) => {
+      res.write(JSON.stringify({ url: req.url }))
+      res.end()
+    })
+    ctx.cleanup?.push(() => origin.stop())
+
+    const response = await invokeEdgeFunction(ctx, {
+      functions: [EDGE_MIDDLEWARE_FUNCTION_NAME],
+      headers: { 'x-nextjs-data': '1' },
+      origin,
+      url: '/_next/data/build-id/en/dynamic/test.json',
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-next-url-pathname')).toBe(
+      '/_next/data/build-id/en/dynamic/test.json',
+    )
+    expect(new URL((await response.json()).url, 'http://n/').pathname).toBe(
+      '/_next/data/build-id/en/dynamic/test.json',
+    )
+  })
+})
+
+// Middleware rewrites and redirects to a cacheable page used to let the CDN serve a cached RSC
+// payload for a regular HTML navigation (and vice versa). The rewrite or redirect itself happens
+// in middleware, but whether the CDN may cache, and what it varies the cache key on, is decided by
+// the server handler response for the target page, which is what these tests check.
+describe('RSC cache poisoning: server handler responses for middleware rewrite/redirect targets', () => {
+  for (const target of ['/caching-rewrite-target', '/caching-redirect-target']) {
+    test<FixtureTestContext>(`${target} RSC and HTML responses are cacheable and vary on RSC request headers`, async (ctx) => {
+      await createFixture('middleware', ctx)
+      await runPlugin(ctx)
+
+      const rscResponse = await invokeFunctionAsRSCRequest(ctx, { url: target })
+      expect(rscResponse.statusCode).toBe(200)
+      expect(rscResponse.headers['content-type']).toMatch(/text\/x-component/)
+      expect(rscResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(rscResponse.headers)).toContain('rsc')
+
+      const htmlResponse = await invokeFunction(ctx, { url: target })
+      expect(htmlResponse.statusCode).toBe(200)
+      expect(htmlResponse.headers['content-type']).toMatch(/text\/html/)
+      expect(htmlResponse.headers['netlify-cdn-cache-control']).toMatch(
+        /(max-age|s-maxage)=31536000/,
+      )
+      expect(getNetlifyVaryHeaderNames(htmlResponse.headers)).toContain('rsc')
+    })
+  }
+})

@@ -2,7 +2,7 @@
 // Netlify-Vary, Cache-Status), see docs/request-layers.md.
 import { PPR_SHELL_HEADER } from '../../../../edge-runtime/lib/private-request-meta.ts'
 import { setCacheStatusHeader, setCdnCacheControlFromNext, setVaryHeaders } from '../../headers.js'
-import { encodeCacheTag } from '../tags-handler.cjs'
+import { toCdnCacheTag } from '../tags-handler.cjs'
 
 import { manifest } from './manifest.js'
 import type { Produced, StoredCache } from './types.js'
@@ -10,7 +10,7 @@ import type { Produced, StoredCache } from './types.js'
 // in minimal mode Next leaves the tags on the response instead of going through the cache handler.
 // Split like the cache handler and the purge do, `%2c` included
 export function getNextCacheTags(value: string): string[] {
-  return value.split(/,|%2c/gi).map(encodeCacheTag)
+  return value.split(/,|%2c/gi).map(toCdnCacheTag)
 }
 
 // a response's status and headers, which is all finalization changes
@@ -29,7 +29,7 @@ function applyCacheHeaders(headers: Headers, request: Request) {
     request,
     manifest.config as Parameters<typeof setVaryHeaders>[2],
     // the routing edge function asking for a PPR page's shell is cached apart
-    [PPR_SHELL_HEADER],
+    { extraHeaders: [PPR_SHELL_HEADER] },
   )
 }
 
@@ -60,9 +60,13 @@ function applyStoredCacheHeaders(headers: Headers, request: Request, cache: Stor
   if (cache.nextCache !== 'MISS' && cache.lastModified !== undefined) {
     headers.set('date', new Date(cache.lastModified).toUTCString())
   }
-  setVaryHeaders(headers, request, manifest.config as Parameters<typeof setVaryHeaders>[2], [
-    PPR_SHELL_HEADER,
-  ])
+  setVaryHeaders(
+    headers,
+    request,
+    manifest.config as Parameters<typeof setVaryHeaders>[2],
+    // a render that couldn't be stored may have read the query
+    { extraHeaders: [PPR_SHELL_HEADER], independentOfQuery: cache.revalidate !== 0 },
+  )
   setCacheStatusHeader(headers, cache.nextCache)
 }
 
@@ -113,7 +117,12 @@ export function finalizeHead(
       const head = routed({ status, headers })
       // the CDN caches this for a year: without varying on the RSC headers a flight request that
       // arrives without Next's `_rsc` cache-buster would be served the HTML copy
-      setVaryHeaders(head.headers, request, manifest.config as Parameters<typeof setVaryHeaders>[2])
+      setVaryHeaders(
+        head.headers,
+        request,
+        manifest.config as Parameters<typeof setVaryHeaders>[2],
+        { independentOfQuery: true },
+      )
       if (produced.fullyStatic) {
         head.headers.set('cache-control', 'public, max-age=0, must-revalidate')
         head.headers.set('netlify-cdn-cache-control', 'max-age=31536000, durable')

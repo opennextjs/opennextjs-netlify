@@ -17,7 +17,9 @@ import {
   runPluginStep,
 } from '../utils/fixture.js'
 import {
+  decodeBlobKeyToRoute,
   decodePageBlobKey,
+  encodeBlobKeyForRoute,
   generateRandomObjectID,
   getBlobEntries,
   isAdapterMode,
@@ -67,7 +69,9 @@ test<FixtureTestContext>('requesting a non existing page route that needs to be 
     [
       '/fallback-true/[slug]',
       '/fallback-true/prerendered',
+      decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
       '/products/prerendered',
+      '/products/プリレンダリング',
       '/products/事前レンダリング,test',
       // the adapter output has a prerender (404.html) for the `notFound: true` page
       isAdapterMode ? '/static/not-found' : undefined,

@@ -80,6 +80,13 @@ describe('finalize a stored response', () => {
     expect(headers['netlify-cdn-cache-control']).toBe('public, max-age=10, s-maxage=20, durable')
   })
 
+  test("varies on the whole query only when the render couldn't be stored", async () => {
+    const stored = await finalizeStored({ revalidate: 60 })
+    expect(stored['netlify-vary']).toMatch(/^query=__nextDataReq\|_rsc,/)
+    const notStored = await finalizeStored({ revalidate: 0, nextCache: 'MISS' })
+    expect(notStored['netlify-vary']).toMatch(/^query,/)
+  })
+
   test("a render that couldn't be stored is cached as Next says", async () => {
     const headers = await finalizeStored(
       { revalidate: 0, lastModified: undefined, nextCache: 'MISS' },

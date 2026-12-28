@@ -1,6 +1,4 @@
 import { getTracer as otelGetTracer } from '@netlify/otel'
-// Here we need to actually import `trace` from @opentelemetry/api to add extra wrappers
-// other places should import `getTracer` from this module
 import { trace } from '@netlify/otel/opentelemetry'
 import type { Span } from '@netlify/otel/opentelemetry'
 
@@ -36,6 +34,21 @@ function spanHook(span: Span): Span {
   return span
 }
 
+// the callback is the only function argument, whatever its position
+function hookCallback<T extends unknown[]>(name: string, restOfArgs: T): T {
+  return restOfArgs.map((arg) => {
+    if (typeof arg === 'function') {
+      return (span: Span) => {
+        spanMeta.set(span, { start: performance.now(), name })
+        spanHook(span)
+        return arg(span)
+      }
+    }
+
+    return arg
+  }) as T
+}
+
 type NetlifyOtelTracer = NonNullable<ReturnType<typeof otelGetTracer>>
 
 let tracer: NetlifyOtelTracer | undefined
@@ -47,8 +60,7 @@ export function getTracer(): NetlifyOtelTracer | undefined {
 
   if (!baseTracer) return undefined
 
-  // we add hooks to capture span start and end events to be able to add server-timings
-  // while preserving OTEL api
+  // hooks record span timings for the server-timing header
   const startSpan = baseTracer.startSpan.bind(baseTracer)
   baseTracer.startSpan = (
     ...args: Parameters<NetlifyOtelTracer['startSpan']>
@@ -65,22 +77,18 @@ export function getTracer(): NetlifyOtelTracer | undefined {
     ...args: Parameters<NetlifyOtelTracer['startActiveSpan']>
   ): ReturnType<NetlifyOtelTracer['startActiveSpan']> => {
     const [name, ...restOfArgs] = args
+    return startActiveSpan(name, ...hookCallback(name, restOfArgs))
+  }
 
-    const augmentedArgs = restOfArgs.map((arg) => {
-      // callback might be 2nd, 3rd or 4th argument depending on used signature
-      // only callback can be a function so target that and keep rest arguments as-is
-      if (typeof arg === 'function') {
-        return (span: Span) => {
-          spanMeta.set(span, { start: performance.now(), name: args[0] })
-          spanHook(span)
-          return arg(span)
-        }
-      }
+  // withActiveSpan calls the inner tracer, bypassing the startActiveSpan hook
+  const withActiveSpan = baseTracer.withActiveSpan.bind(baseTracer)
 
-      return arg
-    }) as typeof restOfArgs
-
-    return startActiveSpan(name, ...augmentedArgs)
+  // @ts-expect-error Target signature provides too few arguments. Expected 4 or more, but got 2.
+  baseTracer.withActiveSpan = (
+    ...args: Parameters<NetlifyOtelTracer['withActiveSpan']>
+  ): ReturnType<NetlifyOtelTracer['withActiveSpan']> => {
+    const [name, ...restOfArgs] = args
+    return withActiveSpan(name, ...hookCallback(name, restOfArgs))
   }
 
   tracer = baseTracer

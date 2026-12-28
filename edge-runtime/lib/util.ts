@@ -1,3 +1,5 @@
+import { denormalizePagePath, normalizePagePath } from './page-path.ts'
+
 /**
  * Normalize a data URL into a route path.
  * @see https://github.com/vercel/next.js/blob/25e0988e7c9033cb1503cbe0c62ba5de2e97849c/packages/next/src/shared/lib/router/utils/get-next-pathname-info.ts#L69-L76
@@ -9,10 +11,39 @@ export function normalizeDataUrl(urlPath: string) {
       .replace(/\.json/, '')
       .split('/')
 
-    urlPath = paths[1] !== 'index' ? `/${paths.slice(1).join('/')}` : '/'
+    urlPath = denormalizePagePath(`/${paths.slice(1).join('/')}`)
   }
 
   return urlPath
+}
+
+// Next.js also serves nested and outside-basePath data URLs, rewrite them to the usual form
+export function canonicalizeDataUrl(pathname: string, basePath?: string) {
+  let path = pathname
+  if (basePath && !path.startsWith(`${basePath}/`)) {
+    const outside = path.match(/^(\/_next\/data\/[^/]+)(\/.*\.json)$/)
+    if (outside && outside[2].startsWith(`${basePath}/`)) {
+      path = `${basePath}${outside[1]}${outside[2].slice(basePath.length)}`
+    }
+  }
+  const prefix = basePath && path.startsWith(`${basePath}/`) ? basePath : ''
+  let rest = path.slice(prefix.length)
+  let nested
+  while ((nested = rest.match(/^\/_next\/data\/[^/]+(\/_next\/data\/.+)\.json$/))) {
+    rest = nested[1]
+  }
+  return `${prefix}${rest}`
+}
+
+/**
+ * Whether middleware sees this as a data URL. Next.js parses /_next/data paths ending in .json that
+ * way, with or without the `x-nextjs-data` header.
+ */
+export const isDataPath = (pathname: string, basePath?: string) => {
+  const pathnameWithoutBasePath = removeBasePath(pathname, basePath)
+  return (
+    pathnameWithoutBasePath.startsWith('/_next/data/') && pathnameWithoutBasePath.endsWith('.json')
+  )
 }
 
 export const removeBasePath = (path: string, basePath?: string) => {
@@ -30,12 +61,13 @@ export const addBasePath = (path: string, basePath?: string) => {
 }
 
 // add locale prefix if not present, allowing for locale fallbacks
+// Next.js adds the default locale to every path except `/_next/` ones (including `/api/` paths)
+// before matching middleware, so we do the same (see `packages/next/src/server/lib/router-utils/resolve-routes.ts`)
 export const addLocale = (path: string, locale?: string) => {
   if (
     locale &&
     path.toLowerCase() !== `/${locale.toLowerCase()}` &&
     !path.toLowerCase().startsWith(`/${locale.toLowerCase()}/`) &&
-    !path.startsWith(`/api/`) &&
     !path.startsWith(`/_next/`)
   ) {
     return `/${locale}${path}`
@@ -113,13 +145,17 @@ export function rewriteDataPath({
   newRoute: string
   basePath?: string
 }) {
-  const normalizedDataUrl = normalizeDataUrl(removeBasePath(dataUrl, basePath))
+  const dataUrlWithoutBasePath = removeBasePath(dataUrl, basePath)
+  const newRoutePath = normalizePagePath(stripTrailingSlash(newRoute))
 
-  return addBasePath(
-    dataUrl.replace(
-      normalizeIndex(normalizedDataUrl),
-      stripTrailingSlash(normalizeIndex(newRoute)),
-    ),
-    basePath,
-  )
+  // Rebuild from the `/_next/data/<buildId>` prefix. Replacing the old route as a substring would
+  // also match inside the build id, e.g. route `/a` in `/_next/data/abc123/a.json`.
+  const dataPrefix = dataUrlWithoutBasePath.match(/^\/_next\/data\/[^/]+/)?.[0]
+  if (dataPrefix && dataUrlWithoutBasePath.endsWith('.json')) {
+    return addBasePath(`${dataPrefix}${newRoutePath}.json`, basePath)
+  }
+
+  const normalizedDataUrl = normalizeDataUrl(dataUrlWithoutBasePath)
+
+  return addBasePath(dataUrl.replace(normalizeIndex(normalizedDataUrl), newRoutePath), basePath)
 }

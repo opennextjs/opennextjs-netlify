@@ -9,6 +9,18 @@ import { execute as untypedExecute } from 'lambda-local'
 
 const SERVER_HANDLER_NAME = '___netlify-server-handler'
 
+// Captured before any test installs msw. msw tees response bodies, and @netlify/blobs awaits
+// `res.body.cancel()` on responses it doesn't read, which never settles on a tee branch.
+export const fetchBeforeMsw = globalThis.fetch
+
+// The server handler stores `globalThis.fetch` (msw's, once a test installs it) here on its lazy
+// first load and uses it for blobs. Pin it to the pre-msw fetch and ignore the handler's write.
+Object.defineProperty(globalThis, Symbol.for('nf-not-patched-fetch'), {
+  configurable: true,
+  get: () => fetchBeforeMsw,
+  set: () => {},
+})
+
 /**
  * @typedef {import('./contexts').FixtureTestContext} FixtureTestContext
  *
@@ -18,7 +30,9 @@ const SERVER_HANDLER_NAME = '___netlify-server-handler'
  * @property {Record<string, string>} [env] Environment variables that should be set during the invocation
  * @property {string} [httpMethod] The http method that is used for the invocation. Defaults to 'GET'
  * @property {string} [url] TThe relative path that should be requested. Defaults to '/'
+ * @property {string} [baseUrl] The origin the relative path is resolved against. Defaults to 'https://example.netlify'
  * @property {Record<string, string>} [headers] The headers used for the invocation
+ * @property {string} [body] The request body used for the invocation
  * @property {Record<string, unknown>} [flags] Feature flags that should be set during the invocation
  *
  * @typedef {Pick<FunctionInvocationOptions, 'env'>} LoadFunctionOptions
@@ -123,7 +137,15 @@ export async function loadFunction(ctx, { env } = {}) {
   /**
    * @param {FunctionInvocationOptions} options
    */
-  async function invokeFunction({ headers, httpMethod, flags, url, env: invokeEnv } = {}) {
+  async function invokeFunction({
+    headers,
+    httpMethod,
+    flags,
+    url,
+    baseUrl,
+    body,
+    env: invokeEnv,
+  } = {}) {
     const restoreEnvironment = temporarilySetEnv(ctx, {
       ...env,
       ...invokeEnv,
@@ -139,8 +161,9 @@ export async function loadFunction(ctx, { env } = {}) {
       event: {
         headers: headers || {},
         httpMethod: httpMethod || 'GET',
-        rawUrl: new URL(url || '/', 'https://example.netlify').href,
+        rawUrl: new URL(url || '/', baseUrl || 'https://example.netlify').href,
         flags: flags ?? DEFAULT_FLAGS,
+        ...(body === undefined ? {} : { body }),
       },
       lambdaFunc: { handler },
       // TODO(adapter): get back to it, in CI it seems like it times out - but for now let's test for correctness first and the check timeouts

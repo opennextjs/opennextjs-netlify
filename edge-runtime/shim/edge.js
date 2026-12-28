@@ -11,6 +11,11 @@ import * as UtilCompat from 'node:util'
 
 globalThis.process = process
 
+// the bundles that Next.js generates for the edge runtime refer to `self`
+if (typeof self === 'undefined') {
+  globalThis.self = globalThis
+}
+
 globalThis.AsyncLocalStorage = AsyncLocalStorage
 
 // next.js generates require("node:buffer") statemenents:

@@ -4,6 +4,7 @@ import {
   addBasePath,
   addLocale,
   addTrailingSlash,
+  canonicalizeDataUrl,
   normalizeDataUrl,
   normalizeLocalePath,
   removeBasePath,
@@ -73,6 +74,16 @@ const normalizeRequestURL = (
     url: url.toString(),
     detectedLocale,
   }
+}
+
+export const canonicalizeDataRequest = (request: Request, basePath?: string): Request => {
+  const url = new URL(request.url)
+  const pathname = canonicalizeDataUrl(url.pathname, basePath)
+  if (pathname === url.pathname) {
+    return request
+  }
+  url.pathname = pathname
+  return new Request(url, request)
 }
 
 export const localizeRequest = (

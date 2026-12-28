@@ -10,6 +10,7 @@ import type { RouteMetadata } from 'next-with-cache-handler-v2/dist/export/route
 import pLimit from 'p-limit'
 import { satisfies } from 'semver'
 
+import { normalizePagePath } from '../../../edge-runtime/lib/page-path.ts'
 import {
   getPrerenderFallbackBlobKey,
   getPrerenderGroupBlobKey,
@@ -54,19 +55,14 @@ const writeCacheEntry = async (
   await writeFile(path, entry, 'utf-8')
 }
 
-/**
- * Normalize routes by ensuring leading slashes and ensuring root path is /index
- */
-const routeToFilePath = (path: string) => {
-  if (path === '/') {
-    return '/index'
-  }
-
-  if (path.startsWith('/')) {
+// Next.js 13.5 adds the extra `index` segment twice
+export const getBuildOutputPath = (dir: string, route: string, extension: string) => {
+  const path = join(dir, normalizePagePath(route))
+  if (!/^\/index(\/|$)/.test(route) || existsSync(`${path}${extension}`)) {
     return path
   }
-
-  return `/${path}`
+  const doubled = join(dir, normalizePagePath(normalizePagePath(route)))
+  return existsSync(`${doubled}${extension}`) ? doubled : path
 }
 
 /**
@@ -90,7 +86,7 @@ const stripLocalePrefix = (route: string, locales: string[]): string => {
 
 /**
  * Blob key to seed a prerendered entry under. On patched Next this is the route-scoped cache key; on
- * older Next it's the plain file-path key.
+ * older Next it's the normalized pathname.
  */
 const getSeedBlobKey = ({
   route,
@@ -105,7 +101,7 @@ const getSeedBlobKey = ({
   useRouteCacheKey: boolean
 }): string => {
   if (!useRouteCacheKey) {
-    return routeToFilePath(route)
+    return normalizePagePath(route)
   }
   return getRouteCacheKey(route, { kind, sourceRoute: getOwnerSourceRoute(sourceRoute, kind) })
 }
@@ -359,15 +355,14 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
               // build cache, and the backdating cost a regeneration per route per deploy and threw
               // away route-handler prerenders outright.
               const lastModified = Date.now()
-              // `key` is the on-disk file-path key for reading the build output (unchanged); the blob
-              // is written under `blobKey`, which is route-scoped on patched Next (see getSeedBlobKey).
-              const key = routeToFilePath(route)
+              const pagesDir = join(ctx.publishDir, 'server/pages')
+              const appDir = join(ctx.publishDir, 'server/app')
               let value: NetlifyIncrementalCacheValue
               let cacheKind: RouteCacheKind
               switch (true) {
                 // Parallel route default layout has no prerendered page
                 case prerenderManifestRoute.dataRoute?.endsWith('/default.rsc') &&
-                  !existsSync(join(ctx.publishDir, 'server/app', `${key}.html`)):
+                  !existsSync(`${getBuildOutputPath(appDir, route, '.html')}.html`):
                   return
                 case prerenderManifestRoute.dataRoute?.endsWith('.json'):
                   if (manifest.notFoundRoutes.includes(route)) {
@@ -375,7 +370,7 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
                     return
                   }
                   value = await buildPagesCacheValue(
-                    join(ctx.publishDir, 'server/pages', key),
+                    getBuildOutputPath(pagesDir, route, '.html'),
                     prerenderManifestRoute,
                     shouldUseEnumKind,
                   )
@@ -383,7 +378,7 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
                   break
                 case prerenderManifestRoute.dataRoute?.endsWith('.rsc'):
                   value = await buildAppCacheValue(
-                    join(ctx.publishDir, 'server/app', key),
+                    getBuildOutputPath(appDir, route, '.rsc'),
                     prerenderManifestRoute,
                     shouldUseAppPageKind,
                     prerenderManifestRoute.renderingMode !== 'PARTIALLY_STATIC',
@@ -395,7 +390,7 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
                   break
                 case prerenderManifestRoute.dataRoute === null:
                   value = await buildRouteCacheValue(
-                    join(ctx.publishDir, 'server/app', key),
+                    getBuildOutputPath(appDir, route, '.body'),
                     prerenderManifestRoute,
                     shouldUseEnumKind,
                   )
@@ -426,9 +421,8 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
         ),
         ...ctx.getFallbacks(manifest).map((route) =>
           limitConcurrentPrerenderContentHandling(async function writeFallbackCacheEntry() {
-            const key = routeToFilePath(route)
             const value = await buildPagesCacheValue(
-              join(ctx.publishDir, 'server/pages', key),
+              getBuildOutputPath(join(ctx.publishDir, 'server/pages'), route, '.html'),
               undefined,
               shouldUseEnumKind,
               true, // there is no corresponding json file for fallback, so we are skipping it for this entry
@@ -447,9 +441,8 @@ export const copyPrerenderedContent = async (ctx: PluginContext): Promise<void> 
         ),
         ...ctx.getShells(manifest).map((route) =>
           limitConcurrentPrerenderContentHandling(async function writeShellCacheEntry() {
-            const key = routeToFilePath(route)
             const value = await buildAppCacheValue(
-              join(ctx.publishDir, 'server/app', key),
+              getBuildOutputPath(join(ctx.publishDir, 'server/app'), route, '.html'),
               undefined,
               shouldUseAppPageKind,
               // shells always have `renderingMode === 'PARTIALLY_STATIC'`

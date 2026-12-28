@@ -11,6 +11,22 @@ import { getLogger, getRequestContext } from './request-context.cjs'
 
 const purgeCacheUserAgent = `${nextRuntimePkgName}@${nextRuntimePkgVersion}`
 
+// anything other than tab and printable ASCII
+const OUT_OF_HEADER_SAFE_CLASS_CHAR = /[^\t -~]/
+const OUT_OF_HEADER_SAFE_CLASS_RUN = /[^\t -~]+/g
+
+/**
+ * Port of Next.js `encodeHeaderSafe` (https://github.com/vercel/next.js/pull/93601), which Next applies to
+ * tags itself since 16.3.0 (and 16.2 via backport). Older versions hand us some tags raw (e.g. `revalidatePath`)
+ * and some already encoded (implicit tags from the request pathname). It's idempotent, so applying it on both
+ * the `Netlify-Cache-Tag` and the purge side brings every version to the same form, safe for a header value.
+ */
+export function toCdnCacheTag(tag: string): string {
+  return OUT_OF_HEADER_SAFE_CLASS_CHAR.test(tag)
+    ? tag.replace(OUT_OF_HEADER_SAFE_CLASS_RUN, (run) => encodeURIComponent(run))
+    : tag
+}
+
 // written on the first revalidation in a deploy; while it is absent no tag can have a manifest
 export const TAG_REVALIDATION_MARKER_KEY = 'netlify:tags-revalidated'
 
@@ -212,20 +228,6 @@ function getCacheTagsFromTagOrTags(tagOrTags: string | string[]): string[] {
     .filter(Boolean)
 }
 
-/**
- * Same rule as Next's `encodeHeaderSafe` (`server/lib/encode-header-safe.ts`): percent-encode only
- * what an HTTP header cannot carry, and leave everything printable-ASCII alone. Crucially it is
- * idempotent on `%xx`, which `encodeURI` is not - a key that already contains `%2F` (a dynamic
- * param holding a path, say) came out as `%252F`, so the tag we attached never matched the one
- * `revalidatePath`/`revalidateTag` purges, and the CDN entry was never invalidated.
- */
-const OUT_OF_CLASS_CHAR = /[^\t\u0020-\u007E]/
-const OUT_OF_CLASS_RUN = /[^\t\u0020-\u007E]+/g
-export const encodeCacheTag = (value: string): string =>
-  OUT_OF_CLASS_CHAR.test(value)
-    ? value.replace(OUT_OF_CLASS_RUN, (run) => encodeURIComponent(run))
-    : value
-
 export function purgeEdgeCache(tagOrTags: string | string[]): Promise<void> {
   const tags = getCacheTagsFromTagOrTags(tagOrTags)
 
@@ -283,7 +285,7 @@ async function doRevalidateTagAndPurgeEdgeCache(
     }),
   ])
 
-  await purgeEdgeCache(tags)
+  await purgeEdgeCache(tags.map(toCdnCacheTag))
 }
 
 export function markTagsAsStaleAndPurgeEdgeCache(

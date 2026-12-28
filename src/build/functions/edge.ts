@@ -69,6 +69,26 @@ const fixEdgeRuntimeTurbopackMatcherJsonPart = (matchers: EdgeMiddlewareDefiniti
   })
 }
 
+const escapeRegExp = (value: string) => value.replaceAll(/[$()*+.?[\\\]^{|}]/g, '\\$&')
+
+/**
+ * Next.js resolves locales case-insensitively (`/EN/page` is served as `en` locale),
+ * so the edge function pattern needs to match locale segment regardless of casing.
+ * Edge function patterns don't support regex flags, so we use character classes instead,
+ * e.g. `en-US` becomes `[eE][nN]-[uU][sS]`.
+ */
+export const getCaseInsensitiveLocaleRegExpSource = (locale: string) =>
+  [...locale]
+    .map((char) => {
+      const lower = char.toLowerCase()
+      const upper = char.toUpperCase()
+      if (lower === upper || lower.length !== 1 || upper.length !== 1) {
+        return escapeRegExp(char)
+      }
+      return `[${lower}${upper}]`
+    })
+    .join('')
+
 /**
  * When i18n is enabled the matchers assume that paths _always_ include the
  * locale. We manually add an extra matcher for the original path without
@@ -96,12 +116,12 @@ export const augmentMatchers = (
               // additionally we don't have a way to normalize i18n paths for request without locale information, so we need to adjust the regexp to mark locale part as optional
               regexp: matcher.regexp
                 // replace i18n part matching:
-                //  - target locales only
+                //  - target locales only (matched case-insensitively, same as Next.js does)
                 //  - make it optional to allow matching both with and without locale
                 // (?:\\/((?!_next\\/)[^/.]{1,}))
                 .replace(
                   '(?:\\/((?!_next\\/)[^/.]{1,}))',
-                  `(?:\\/((?!_next\\/)(${i18NConfig.locales.join('|')}){1,}))?`,
+                  `(?:\\/((?!_next\\/)(${i18NConfig.locales.map(getCaseInsensitiveLocaleRegExpSource).join('|')}){1,}))?`,
                 ),
             }
           : matcher,
@@ -110,6 +130,26 @@ export const augmentMatchers = (
     return matcher
   })
 }
+
+const DATA_ROUTE_PREFIX = '(?:\\/(_next\\/data\\/[^/]{1,}))?'
+const INDEXED_DATA_ROUTE_PREFIX = '\\/(_next\\/data\\/[^/]{1,})\\/index'
+
+// Next.js serves `/_next/data/<id>/index/foo.json` as `/foo`. A `/` matcher also catches the
+// `/index` page's data url, which only runs middleware more often.
+export const addIndexedDataRouteMatchers = (
+  matchers: EdgeMiddlewareDefinition['matchers'],
+): EdgeMiddlewareDefinition['matchers'] =>
+  matchers.flatMap((matcher) =>
+    matcher.regexp?.includes(DATA_ROUTE_PREFIX)
+      ? [
+          matcher,
+          {
+            ...matcher,
+            regexp: matcher.regexp.replace(DATA_ROUTE_PREFIX, INDEXED_DATA_ROUTE_PREFIX),
+          },
+        ]
+      : [matcher],
+  )
 
 export const writeHandlerFile = async (
   ctx: PluginContext,
@@ -326,14 +366,34 @@ export const getHandlerName = ({ name }: Pick<EdgeMiddlewareDefinition, 'name'>)
 
 export const NODE_MIDDLEWARE_NAME = 'node-middleware'
 
+// data URLs `canonicalizeDataUrl` rewrites, which no matcher selects the function for
+export const getNonCanonicalDataUrlPatterns = (
+  matchers: EdgeMiddlewareDefinition['matchers'],
+  basePath?: string,
+): string[] => {
+  if (!matchers.some((matcher) => matcher.regexp?.includes('_next\\/data'))) {
+    return []
+  }
+  const base = basePath ? escapeRegExp(basePath) : ''
+  const patterns = [`^${base}\\/_next\\/data\\/[^/]{1,}\\/_next\\/data\\/.*$`]
+  if (base) {
+    patterns.push(`^\\/_next\\/data\\/[^/]{1,}${base}\\/.*$`)
+  }
+  return patterns
+}
+
 export const buildHandlerDefinition = (
   ctx: PluginContext,
   def: EdgeOrNodeMiddlewareDefinition,
 ): Array<ManifestFunction> => {
-  return augmentMatchers(def.matchers, ctx).map((matcher) => ({
+  const patterns = [
+    ...augmentMatchers(def.matchers, ctx).map((matcher) => matcher.regexp),
+    ...getNonCanonicalDataUrlPatterns(def.matchers, ctx.buildConfig.basePath),
+  ]
+  return patterns.map((pattern) => ({
     function: getHandlerName({ name: def.name }),
     name: 'Next.js Middleware Handler',
-    pattern: matcher.regexp,
+    pattern,
     generator: `${ctx.pluginName}@${ctx.pluginVersion}`,
   }))
 }
@@ -357,21 +417,21 @@ export const createEdgeHandlers = async (ctx: PluginContext) => {
       runtime: 'edge',
       functionDefinition: edgeDefinition,
       name: edgeDefinition.name,
-      matchers: fixEdgeRuntimeTurbopackMatcherJsonPart(edgeDefinition.matchers),
+      matchers: addIndexedDataRouteMatchers(
+        fixEdgeRuntimeTurbopackMatcherJsonPart(edgeDefinition.matchers),
+      ),
     }
   })
 
   // Node middleware
   const functionsConfigManifest = await ctx.getFunctionsConfigManifest()
-  if (
-    functionsConfigManifest?.functions?.['/_middleware'] &&
-    nodeMiddlewareDefinitionHasMatcher(functionsConfigManifest?.functions?.['/_middleware'])
-  ) {
+  const nodeMiddlewareDefinition = functionsConfigManifest?.functions?.['/_middleware']
+  if (nodeMiddlewareDefinition && nodeMiddlewareDefinitionHasMatcher(nodeMiddlewareDefinition)) {
     middlewareDefinitions.push({
       runtime: 'nodejs',
-      functionDefinition: functionsConfigManifest?.functions?.['/_middleware'],
+      functionDefinition: nodeMiddlewareDefinition,
       name: NODE_MIDDLEWARE_NAME,
-      matchers: functionsConfigManifest?.functions?.['/_middleware']?.matchers,
+      matchers: addIndexedDataRouteMatchers(nodeMiddlewareDefinition.matchers),
     })
   }
 

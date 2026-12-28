@@ -84,10 +84,8 @@ export default async (
   return await withActiveSpan(tracer, 'generate response', async (span) => {
     const { req, res } = toReqRes(request)
 
-    const publicUrl = getRewritePublicUrl(request)
-    if (publicUrl) {
-      lockInitURL(req, publicUrl.href)
-    }
+    const publicUrl = getRewritePublicUrl(request, nextConfig.basePath) ?? new URL(request.url)
+    lockInitURL(req, publicUrl.href)
 
     const resProxy = augmentNextResponse(res, requestContext)
 
@@ -103,6 +101,11 @@ export default async (
     // Contrary to the docs, this resolves when the headers are available, not when the stream closes.
     // See https://github.com/fastly/http-compute-js/blob/main/src/http-compute-js/http-server.ts#L168-L173
     const response = await toComputeResponse(resProxy)
+
+    // Next.js mirrors cookies set via NextResponse#cookies (incl. HttpOnly ones) into this internal
+    // header. It doesn't remove it from edge runtime route handler responses, and versions before
+    // 14.2.24 / 15.1.7 don't remove it from Node.js runtime ones either.
+    response.headers.delete('x-middleware-set-cookie')
 
     if (requestContext.responseCacheKey) {
       topLevelSpan?.setAttribute('responseCacheKey', requestContext.responseCacheKey)

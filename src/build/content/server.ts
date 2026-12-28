@@ -10,7 +10,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { join as posixJoin, relative as posixRelative, sep as posixSep } from 'node:path/posix'
 
 import { trace } from '@opentelemetry/api'
@@ -23,6 +23,8 @@ import { prerelease, satisfies, lt as semverLowerThan, lte as semverLowerThanOrE
 import type { RunConfig } from '../../run/config.js'
 import { RUN_CONFIG_FILE } from '../../run/constants.js'
 import type { PluginContext, RequiredServerFilesManifest } from '../plugin-context.js'
+
+import { getBuildOutputPath } from './prerendered.js'
 
 const tracer = wrapTracer(trace.getTracer('Next runtime'))
 
@@ -104,6 +106,20 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
         : ctx.nextDistDir
     const destDir = join(ctx.serverHandlerDir, nextFolder)
 
+    // Prerendered Pages Router pages emit their data as `<page>.json`. `copyPrerenderedContent`
+    // reads those same files to seed the response cache in the blob store, so the server handler
+    // never reads them, while their size scales with the number of prerendered pages and the
+    // weight of their props - enough to push large sites over the function size limit.
+    const prerenderManifest = await ctx.getPrerenderManifest()
+    const pagesDir = join(srcDir, 'server/pages')
+    const prerenderedPageData = new Set(
+      Object.entries(prerenderManifest.routes)
+        .filter(([, route]) => route.dataRoute?.endsWith('.json'))
+        .map(([route]) =>
+          toPosixPath(relative(srcDir, `${getBuildOutputPath(pagesDir, route, '.json')}.json`)),
+        ),
+    )
+
     const paths = await glob(
       [
         `*`,
@@ -112,6 +128,15 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
         `server/edge-chunks/**/*`,
         `server/edge/**/*`,
         `server/+(app|pages)/**/*.js`,
+        // Turbopack emits manifests per page (e.g. react-loadable-manifest.json), which the
+        // server reads at runtime, so these need to be copied as well
+        `server/+(app|pages)/**/*.json`,
+        // Starting with 16.6.0-canary.x, Next.js writes per-route manifests (e.g.
+        // `manifests/app/<route>/page_prerender-manifest.json`) that are read at runtime
+        // instead of global `prerender-manifest.json` (https://github.com/vercel/next.js/pull/102670)
+        `server/manifests/**/*`,
+        // file tracing output, only consumed by the build - never at runtime
+        `!server/+(app|pages)/**/*.nft.json`,
       ],
       {
         cwd: srcDir,
@@ -120,41 +145,48 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
       },
     )
 
-    const promises = paths.map(async (path: string) => {
-      const srcPath = join(srcDir, path)
-      const destPath = join(destDir, path)
+    const promises = paths
+      // the server handler doesn't need prerendered page data (see `prerenderedPageData` above)
+      .filter((path) => !prerenderedPageData.has(path))
+      .map(async (path: string) => {
+        const srcPath = join(srcDir, path)
+        const destPath = join(destDir, path)
 
-      // If this is the middleware manifest file, replace it with an empty
-      // manifest to avoid running middleware again in the server handler.
-      if (path === 'server/middleware-manifest.json') {
-        try {
-          await replaceMiddlewareManifest(srcPath, destPath)
-        } catch (error) {
-          throw new Error('Could not patch middleware manifest file', { cause: error })
+        // If this is the middleware manifest file, replace it with an empty
+        // manifest to avoid running middleware again in the server handler.
+        if (path === 'server/middleware-manifest.json') {
+          try {
+            await replaceMiddlewareManifest(srcPath, destPath)
+          } catch (error) {
+            throw new Error('Could not patch middleware manifest file', { cause: error })
+          }
+
+          return
         }
 
-        return
-      }
+        if (path === 'server/functions-config-manifest.json') {
+          try {
+            await replaceFunctionsConfigManifest(srcPath, destPath)
+          } catch (error) {
+            throw new Error('Could not patch functions config manifest file', { cause: error })
+          }
 
-      if (path === 'server/functions-config-manifest.json') {
-        try {
-          await replaceFunctionsConfigManifest(srcPath, destPath)
-        } catch (error) {
-          throw new Error('Could not patch functions config manifest file', { cause: error })
+          return
         }
 
-        return
-      }
-
-      await cp(srcPath, destPath, { recursive: true, force: true })
-    })
+        await cp(srcPath, destPath, { recursive: true, force: true })
+      })
 
     // this is different node_modules than ones handled by `copyNextDependencies`
     // this is under the standalone/.next folder (not standalone/node_modules or standalone/<some-workspace/node_modules)
     // and started to be created by Next.js in some cases in next@16.1.0-canary.3
     // this node_modules is artificially created and doesn't have equivalent in the repo
     // so we only copy it, without additional symlinks handling
-    if (existsSync(join(srcDir, 'node_modules'))) {
+    const copyExtraNodeModules = async () => {
+      if (!existsSync(join(srcDir, 'node_modules'))) {
+        return
+      }
+
       const filter = ctx.constants.IS_LOCAL ? undefined : nodeModulesFilter
       const src = join(srcDir, 'node_modules')
       const dest = join(destDir, 'node_modules')
@@ -166,7 +198,10 @@ export const copyNextServerCode = async (ctx: PluginContext): Promise<void> => {
       })
     }
 
-    await Promise.all(promises)
+    // the copies in `promises` are already in flight, so they have to be awaited together with the
+    // node_modules copy - awaiting that one first means a failure in it leaves every one of them
+    // without a handler, and they surface as unhandled rejections instead of as this build's error
+    await Promise.all([...promises, copyExtraNodeModules()])
   })
 }
 
@@ -429,6 +464,8 @@ const replaceMiddlewareManifest = async (sourcePath: string, destPath: string) =
 // the middleware in the server handler, while still allowing next server to enable some middleware
 // specific handling such as _next/data normalization ( https://github.com/vercel/next.js/blob/7bb72e508572237fe0d4aac5418546d4b4b3a363/packages/next/src/server/lib/router-utils/resolve-routes.ts#L395 )
 const replaceFunctionsConfigManifest = async (sourcePath: string, destPath: string) => {
+  await mkdir(dirname(destPath), { recursive: true })
+
   const data = await readFile(sourcePath, 'utf8')
   const manifest = JSON.parse(data) as FunctionsConfigManifest
 

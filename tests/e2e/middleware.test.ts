@@ -1,6 +1,6 @@
 import { expect, Response } from '@playwright/test'
 import { hasNodeMiddlewareSupport, nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
-import { test } from '../utils/playwright-helpers.js'
+import { refetchWithoutBrowserCache, test } from '../utils/playwright-helpers.js'
 import { getImageSize } from 'next/dist/server/image-optimizer.js'
 import type { Fixture } from '../utils/create-e2e-fixture.js'
 
@@ -674,6 +674,10 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
       expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
     })
 
+    // These tests check on a deployed site that after an RSC prefetch of a URL, the CDN still serves HTML
+    // for a regular navigation to it, and that the HTML response is served from the CDN cache.
+    // That the responses are cacheable and vary on RSC request headers is asserted in
+    // tests/integration/middleware.test.ts ("RSC cache poisoning").
     test.describe('RSC cache poisoning', () => {
       test('Middleware rewrite', async ({ page, edgeOrNodeMiddleware }) => {
         const prefetchResponsePromise = new Promise<Response>((resolve) => {
@@ -697,9 +701,6 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure prefetch respond with RSC data
         expect(prefetchResponse.headers()['content-type']).toMatch(/text\/x-component/)
-        expect(prefetchResponse.headers()['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000/,
-        )
 
         const htmlResponse = await page.goto(
           `${edgeOrNodeMiddleware.url}/test/rewrite-to-cached-page`,
@@ -707,8 +708,12 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-        expect(htmlResponse?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000/,
+
+        // request the page again, outside of the browser cache, to check the HTML response was cached
+        const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+        expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+        expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(
+          /"Netlify (Edge|Durable)"; hit/m,
         )
       })
 
@@ -730,9 +735,6 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure prefetch respond with RSC data
         expect(prefetchResponse.headers()['content-type']).toMatch(/text\/x-component/)
-        expect(prefetchResponse.headers()['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000/,
-        )
 
         const htmlResponse = await page.goto(
           `${edgeOrNodeMiddleware.url}/test/redirect-to-cached-page`,
@@ -740,8 +742,12 @@ for (const { expectedRuntime, isNodeMiddleware, label, testWithSwitchableMiddlew
 
         // ensure we get HTML response
         expect(htmlResponse?.headers()['content-type']).toMatch(/text\/html/)
-        expect(htmlResponse?.headers()['debug-netlify-cdn-cache-control']).toMatch(
-          /(max-age|s-maxage)=31536000/,
+
+        // request the page again, outside of the browser cache, to check the HTML response was cached
+        const cachedHtmlResponse = await refetchWithoutBrowserCache(htmlResponse)
+        expect(cachedHtmlResponse.headers.get('content-type')).toMatch(/text\/html/)
+        expect(cachedHtmlResponse.headers.get('cache-status')).toMatch(
+          /"Netlify (Edge|Durable)"; hit/m,
         )
       })
     })
