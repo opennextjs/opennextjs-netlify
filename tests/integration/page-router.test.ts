@@ -481,6 +481,13 @@ describe('CDN cache headers', () => {
     }
   })
 
+  // adapter mode serves the stored fallback shell itself, instead of Next rendering it
+  const uncachedFallbackCdnCacheControl = isAdapterMode
+    ? 'public, max-age=0, must-revalidate'
+    : nextVersionSatisfies('>=15.4.0-canary.95')
+      ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
+      : undefined
+
   test<FixtureTestContext>('fallback: true page served while the page is generated is not cached', async (ctx) => {
     await createFixture('page-router', ctx)
     await runPlugin(ctx)
@@ -488,11 +495,7 @@ describe('CDN cache headers', () => {
     const response = await invokeFunction(ctx, { url: '/fallback-true/not-prerendered' })
     expect(response.statusCode).toBe(200)
     expect(load(response.body)('[data-testid="loading"]').text()).toBe('Loading...')
-    expect(response.headers['netlify-cdn-cache-control']).toBe(
-      nextVersionSatisfies('>=15.4.0-canary.95')
-        ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
-        : undefined,
-    )
+    expect(response.headers['netlify-cdn-cache-control']).toBe(uncachedFallbackCdnCacheControl)
   })
 
   test<FixtureTestContext>('page with revalidate is cached for its revalidate time and can be served stale', async (ctx) => {
@@ -506,12 +509,17 @@ describe('CDN cache headers', () => {
     )
   })
 
-  test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+  test<FixtureTestContext>('non-existing page (no matching route)', async (ctx) => {
     await createFixture('page-router', ctx)
     await runPlugin(ctx)
 
     const response = await invokeFunction(ctx, { url: '/non-existing' })
     expect(response.statusCode).toBe(404)
+    if (isAdapterMode) {
+      // adapter mode deliberately caches 404 pages that are build output (see `finalize.ts`)
+      expect(response.headers['netlify-cdn-cache-control']).toBe('max-age=31536000, durable')
+      return
+    }
     // https://github.com/vercel/next.js/pull/69802 made changes to returned cache-control header,
     // after that (14.2.10 and canary.147) 404 pages would have `private` directive, before that it
     // would not
@@ -593,22 +601,20 @@ describe('CDN cache headers', () => {
         const response = await invokeFunction(ctx, { url })
         expect(response.statusCode).toBe(200)
         expect(load(response.body)('[data-testid="loading"]').text()).toBe('Loading...')
-        expect(response.headers['netlify-cdn-cache-control']).toBe(
-          nextVersionSatisfies('>=15.4.0-canary.95')
-            ? 'private, no-cache, no-store, max-age=0, must-revalidate, durable'
-            : undefined,
-        )
+        expect(response.headers['netlify-cdn-cache-control']).toBe(uncachedFallbackCdnCacheControl)
       })
     }
 
-    test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+    test<FixtureTestContext>('non-existing page (no matching route)', async (ctx) => {
       await createFixture('page-router-base-path-i18n', ctx)
       await runPlugin(ctx)
 
       const response = await invokeFunction(ctx, { url: '/base/path/non-existing' })
       expect(response.statusCode).toBe(404)
       expect(response.headers['netlify-cdn-cache-control']).toMatch(
-        /no-cache, no-store, max-age=0, must-revalidate, durable/,
+        isAdapterMode
+          ? /^(s-maxage|max-age)=31536000, durable$/
+          : /no-cache, no-store, max-age=0, must-revalidate, durable/,
       )
     })
 
@@ -735,13 +741,25 @@ test<FixtureTestContext>('Should prerender pages under /index', async (ctx) => {
   await runPlugin(ctx)
 
   const blob = await ctx.blobStore.get(
-    encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' }),
+    isAdapterMode
+      ? pageBlobKey('/index/account')
+      : encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' }),
     { type: 'json' },
   )
-  expect(load(blob.value.html)('[data-testid="title"]').text()).toBe(
+  expect(load(getPageHtml(blob, '/index/account'))('[data-testid="title"]').text()).toBe(
     'Prerendered page under /index',
   )
-  expect(blob.value.pageData).toMatchObject({
+  const pageData = isAdapterMode
+    ? JSON.parse(
+        Buffer.from(
+          blob.variants[
+            Object.keys(blob.variants).find((pathname) => pathname.endsWith('.json')) as string
+          ].body,
+          'base64',
+        ).toString('utf-8'),
+      )
+    : blob.value.pageData
+  expect(pageData).toMatchObject({
     pageProps: { title: 'Prerendered page under /index' },
   })
 
