@@ -26,6 +26,7 @@ import {
   traceForward,
   withSpan,
 } from '../adapter-runtime-shared/honeycomb-tracing.js'
+import { getImageRequestError } from '../adapter-runtime-shared/image-request.js'
 import {
   answerWithoutCompute,
   applyResolutionToResponse,
@@ -270,6 +271,21 @@ async function runNextRoutingUntraced(
   ) {
     setActiveSpanAttributes({ 'next.routing.outcome': 'unmatched data request' })
     return withMiddlewareResponseHeaders(applyResolutionToThisResponse(Response.json({})))
+  }
+
+  // TODO(adapter): temporary, to see what Next's image rules change. Image requests shouldn't need
+  // this function at all; the Image CDN or its redirect rules are the place to enforce them.
+  // after middleware, which can match the image endpoint too
+  if (
+    routingConfig.images &&
+    url.pathname === routingConfig.images.path &&
+    !resolution.resolvedPathname
+  ) {
+    const imageError = getImageRequestError(url, routingConfig.images)
+    if (imageError) {
+      setActiveSpanAttributes({ 'next.routing.outcome': 'invalid image request' })
+      return withMiddlewareResponseHeaders(new Response(imageError, { status: 400 }))
+    }
   }
 
   // Matched a pathname — forward to server handler or CDN with the routing result

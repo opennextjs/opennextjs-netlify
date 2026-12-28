@@ -3,6 +3,7 @@ import { dirname, join, relative } from 'node:path/posix'
 
 import type { Manifest } from '@netlify/edge-functions'
 import type { AdapterOutput } from 'next-with-adapters'
+import { makeRe } from 'picomatch'
 
 import type { AdapterBuildCompleteContext } from '../../adapter/adapter-output.js'
 import { getHoneycombBuildConfig } from '../../adapter-runtime-shared/honeycomb-tracing.js'
@@ -373,6 +374,23 @@ export async function getRoutingConfig(ctx: PluginContextAdapter): Promise<Routi
             publishedPath !== pathname && !isStatusPagePathname(pathname, config),
         ),
     ),
+    images: getImageRules(config.images),
+  }
+}
+
+function getImageRules(images: AdapterBuildCompleteContext['config']['images']) {
+  if (images?.loader !== 'default' || images.unoptimized) {
+    return
+  }
+  return {
+    path: images.path,
+    widths: [...images.deviceSizes, ...images.imageSizes],
+    qualities: images.qualities,
+    localPatterns: images.localPatterns?.map(({ pathname, search }) => ({
+      // like Next's `matchLocalPattern`
+      pathname: makeRe(pathname ?? '**', { dot: true }).source,
+      search,
+    })),
   }
 }
 

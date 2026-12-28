@@ -1,6 +1,7 @@
 import { resolveRoutes } from '@next/routing'
 import type { ResolveRoutesParams, ResolveRoutesResult } from '@next/routing'
 
+import type { ImageRules } from './image-request.js'
 import { proxyExternalRewrite } from './proxy-external-rewrite.js'
 
 export { responseToMiddlewareResult } from '@next/routing'
@@ -29,6 +30,8 @@ export type RoutingConfig = Pick<
   // PPR pages by prerender pathname: the headers resuming one, and the requests Next renders
   // instead of answering from the prerender (`bypassFor`)
   ppr: Record<string, { resumeHeaders: Record<string, string>; bypassFor?: HasCondition[] }>
+  // what the image endpoint may serve, when it's Next's (and so the Image CDN's)
+  images?: ImageRules
 }
 
 function getCookie(request: Request, name: string): string | undefined {
