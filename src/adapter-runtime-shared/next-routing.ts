@@ -58,7 +58,9 @@ export function matchesHas(has: HasCondition, request: Request, url: URL): boole
   if (value === null || value === undefined) {
     return false
   }
-  return has.value === undefined || new RegExp(`^${has.value}$`).test(value)
+  // the user agent condition is the app's `htmlLimitedBots`, which Next matches in any case
+  const flags = has.type === 'header' && has.key.toLowerCase() === 'user-agent' ? 'i' : ''
+  return has.value === undefined || new RegExp(`^${has.value}$`, flags).test(value)
 }
 
 // Next's router-server drops these from every incoming request before doing anything with it
