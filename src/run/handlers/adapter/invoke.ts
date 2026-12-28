@@ -7,11 +7,13 @@ import { pathToFileURL } from 'node:url'
 
 import type { RequestMeta } from 'next-with-adapters/dist/server/request-meta.js'
 
+import { getInvocationUrl } from '../../../adapter-runtime-shared/next-routing.js'
 import { PLUGIN_DIR } from '../../constants.js'
 import { invokeEdgeRuntimeOutput } from '../edge-runtime-sandbox.js'
 import { getLogger } from '../request-context.cjs'
 import { getTracer, withActiveSpan } from '../tracer.cjs'
 
+import { getGoRequestPath, invokeGoOutput } from './go-server.js'
 import { type InvokeHandlerArg, manifest } from './manifest.js'
 import type { Outcome, ResponseSink } from './sink.js'
 import type { InvokeOptions, ProduceRequest } from './types.js'
@@ -102,6 +104,27 @@ export async function invokeHandler(
       } catch (error) {
         console.error('edge runtime output error', error)
         getLogger().withError(error).error('edge runtime output error')
+        invokeSpan?.setAttribute('http.status_code', 500)
+        return await sink.send(new Response('Internal Server Error', { status: 500 }), {
+          kind: 'final',
+        })
+      }
+    }
+
+    if (runtime === 'go') {
+      try {
+        const response = await invokeGoOutput({
+          executable: resolvePath(handlerRootDir, entrypoint),
+          routeId: id,
+          path: getGoRequestPath(getInvocationUrl(request, resolution, {}), new URL(request.url)),
+          request,
+        })
+        invokeSpan?.setAttribute('http.status_code', response.status)
+        // same caching as a JavaScript route handler's
+        return await sink.send(response, { kind: 'next' })
+      } catch (error) {
+        console.error('Go route handler error', error)
+        getLogger().withError(error).error('Go route handler error')
         invokeSpan?.setAttribute('http.status_code', 500)
         return await sink.send(new Response('Internal Server Error', { status: 500 }), {
           kind: 'final',

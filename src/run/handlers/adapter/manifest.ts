@@ -17,7 +17,7 @@ export const manifest = await loadManifest()
 export type InvokeHandlerArg = {
   id: string
   entrypoint: string
-  runtime: 'nodejs' | 'edge'
+  runtime: 'nodejs' | 'edge' | 'go'
   sourcePage: string
   // Next checks tags for app router entries only, a pages router entry is stale by its revalidate alone
   router: 'pages' | 'app'

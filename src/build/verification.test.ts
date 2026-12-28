@@ -1,31 +1,40 @@
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { PluginContext } from './plugin-context.js'
-import { verifyNoGoOutputs } from './verification.js'
+import { verifyGoOutputs } from './verification.js'
 
 function verify(outputs: object | null) {
   const failBuild = vi.fn()
-  verifyNoGoOutputs({
+  verifyGoOutputs({
     adapterOutput: outputs && { outputs },
     failBuild,
   } as unknown as PluginContext)
   return failBuild
 }
 
-describe('verifyNoGoOutputs', () => {
-  test('fails the build and names the Go routes and Proxy', () => {
-    const failBuild = verify({
-      appRoutes: [
-        { pathname: '/api/go', runtime: 'go' },
-        { pathname: '/api/js', runtime: 'nodejs' },
-      ],
-      middleware: { runtime: 'go' },
-    })
+describe('verifyGoOutputs', () => {
+  const goRoute = { pathname: '/api/go', runtime: 'go' }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  test('fails the build for a Go Proxy', () => {
+    const failBuild = verify({ appRoutes: [], middleware: { runtime: 'go' } })
     expect(failBuild).toHaveBeenCalledOnce()
-    const [[message]] = failBuild.mock.calls
-    expect(message).toContain('- /api/go (route.go)')
-    expect(message).toContain('- Proxy (proxy.go)')
-    expect(message).not.toContain('/api/js')
+    expect(failBuild.mock.calls[0][0]).toContain('proxy.go')
+  })
+
+  test('accepts Go route handlers, and warns when they are not built for Linux', () => {
+    const warn = vi.spyOn(console, 'warn').mockReturnValue()
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    expect(verify({ appRoutes: [goRoute] })).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
+    expect(verify({ appRoutes: [goRoute] })).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledOnce()
   })
 
   test('accepts JavaScript outputs and builds without the adapter', () => {

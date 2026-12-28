@@ -23,8 +23,8 @@ import { PluginContext } from './build/plugin-context.js'
 import { setSkewProtection } from './build/skew-protection.js'
 import {
   verifyAdvancedAPIRoutes,
+  verifyGoOutputs,
   verifyNetlifyFormsWorkaround,
-  verifyNoGoOutputs,
   verifyPublishDir,
 } from './build/verification.js'
 
@@ -97,7 +97,7 @@ export const onBuild = async (options: NetlifyPluginOptions) => {
       return Promise.all([copyStaticExport(ctx), setHeadersConfig(ctx), setImageConfig(ctx)])
     }
 
-    verifyNoGoOutputs(ctx)
+    verifyGoOutputs(ctx)
     await verifyAdvancedAPIRoutes(ctx)
     await verifyNetlifyFormsWorkaround(ctx)
 

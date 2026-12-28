@@ -94,20 +94,23 @@ export async function verifyAdvancedAPIRoutes(ctx: PluginContext) {
 // the `next` version our types come from may not know the Go runtime yet
 const isGo = ({ runtime }: { runtime: string }) => runtime === 'go'
 
-/** Go route handlers and a Go proxy (`experimental.goRoutes`) are binaries our functions can't run. */
-export function verifyNoGoOutputs(ctx: PluginContext) {
+/** Go route handlers run in the server function (run/handlers/adapter/go-server.ts), Proxy can't. */
+export function verifyGoOutputs(ctx: PluginContext) {
   if (!ctx.adapterOutput) {
     return
   }
   const { appRoutes, middleware } = ctx.adapterOutput.outputs
-  const unsupported = [
-    ...appRoutes.filter(isGo).map(({ pathname }) => `${pathname} (route.go)`),
-    ...(middleware && isGo(middleware) ? ['Proxy (proxy.go)'] : []),
-  ]
 
-  if (unsupported.length !== 0) {
+  if (middleware && isGo(middleware)) {
     ctx.failBuild(
-      `@netlify/plugin-nextjs does not support Next.js route handlers or Proxy written in Go. Please rewrite the following in JavaScript or TypeScript:\n${unsupported.map((name) => ` - ${name}`).join('\n')}`,
+      '@netlify/plugin-nextjs does not support Next.js Proxy written in Go (proxy.go). Please rewrite it in JavaScript or TypeScript.',
+    )
+  }
+
+  // Next can't cross-compile them
+  if (appRoutes.some(isGo) && process.platform !== 'linux') {
+    console.warn(
+      `Go route handlers were compiled for ${process.platform} and will not run when deployed. Build on Netlify, or on Linux, to deploy them.`,
     )
   }
 }
