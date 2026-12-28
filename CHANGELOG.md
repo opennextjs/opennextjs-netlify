@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.16.14](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.13...v5.16.14) (2026-12-28)
+
+
+### Bug Fixes
+
+* adjustments for next@canary ([#3656](https://github.com/opennextjs/opennextjs-netlify/issues/3656)) ([c142846](https://github.com/opennextjs/opennextjs-netlify/commit/c1428464b924dfeac7e0f49ad4f7cf9c93444eb7))
+
 ## [5.16.13](https://github.com/opennextjs/opennextjs-netlify/compare/v5.16.12...v5.16.13) (2026-12-18)
 
 
