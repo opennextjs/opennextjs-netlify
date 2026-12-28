@@ -60,6 +60,13 @@ if [ -n "${HONEYCOMB_API_KEY:-}" ] && [[ "${TEST_FILE_PATH:-}" != */opentelemetr
   DEPLOY_ENV_ARGS+=(--env "HONEYCOMB_API_KEY=$HONEYCOMB_API_KEY" --env NEXT_OTEL_VERBOSE=1)
 fi
 
+# Jest sets NODE_ENV=test and the harness passes its whole env on. `next build` keeps a NODE_ENV that
+# is already set while it reads next.config, so fixtures branching on it there would get a test (not
+# a production) config. Only a test that sets it itself means it.
+if ! node -e "process.exit('NODE_ENV' in JSON.parse(process.env.NEXT_TEST_ENV || '{}') ? 0 : 1)"; then
+  unset NODE_ENV
+fi
+
 # Which package manager installs the fixture is not ours to pick. The harness
 # always writes a `packageManager` field into the temp app's package.json
 # (test/lib/next-modes/base.ts): the next.js repo's own pnpm by default, but a
