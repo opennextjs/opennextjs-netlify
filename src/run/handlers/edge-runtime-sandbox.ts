@@ -207,7 +207,7 @@ export async function invokeEdgeRuntimeOutput({
     onWarning: (warning) => {
       console.warn('edge runtime output warning', warning)
     },
-    clientAssetToken: '',
+    clientAssetToken: manifest.clientAssetToken,
   })
 
   requestContext.trackBackgroundWork(result.waitUntil)

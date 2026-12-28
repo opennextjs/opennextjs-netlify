@@ -55,6 +55,9 @@ configureUseCacheHandlers()
 // an app's own `cacheHandler` takes precedence.
 configureFetchCacheHandler(NetlifyAdapterCacheHandler)
 setInMemoryCacheMaxSizeFromNextConfig(manifest.config.cacheMaxMemorySize)
+// Turbopack's server runtime appends it to the URLs of imported assets
+;(globalThis as { NEXT_CLIENT_ASSET_SUFFIX?: string }).NEXT_CLIENT_ASSET_SUFFIX =
+  manifest.clientAssetToken && `?dpl=${manifest.clientAssetToken}`
 
 // Next.js checks globalThis.AsyncLocalStorage to decide whether to use real
 // or fake (throwing) AsyncLocalStorage. Must be set before any Next.js code loads

@@ -8,6 +8,7 @@ import { wrapTracer } from '@opentelemetry/api/experimental'
 
 import type { AdapterManifest, AdapterManifestComputeOutput } from '../../run/config.js'
 import { ADAPTER_MANIFEST_FILE } from '../../run/constants.js'
+import { getClientAssetToken } from '../client-asset-token.js'
 import { getRoutingConfig } from '../functions/edge-adapter.js'
 import type { PluginContextAdapter } from '../plugin-context.js'
 
@@ -82,6 +83,7 @@ export const copyNextServerCodeFromAdapter = async (ctx: PluginContextAdapter): 
           caseSensitiveRoutes: ctx.adapterOutput.config.experimental.caseSensitiveRoutes,
         },
       },
+      clientAssetToken: getClientAssetToken(ctx.adapterOutput.config),
       relativeAppDir: ctx.relativeAppDir,
       publicPathnames: await ctx.getPublicPathnames(),
     }

@@ -8,6 +8,7 @@ import { makeRe } from 'picomatch'
 import type { AdapterBuildCompleteContext } from '../../adapter/adapter-output.js'
 import { getHoneycombBuildConfig } from '../../adapter-runtime-shared/honeycomb-tracing.js'
 import type { RoutingConfig } from '../../adapter-runtime-shared/next-routing.js'
+import { getClientAssetToken } from '../client-asset-token.js'
 import { isGroupEntry } from '../content/prerendered.js'
 import { getPublishedPath, isStatusPagePathname } from '../content/static.js'
 import { EDGE_HANDLER_NAME, PluginContextAdapter } from '../plugin-context.js'
@@ -94,6 +95,12 @@ function getAdapterHandlerName(): string {
   return `${EDGE_HANDLER_NAME}-${ADAPTER_MIDDLEWARE_FUNCTION_NAME}`
 }
 
+// Turbopack's server runtime appends it to the URLs of imported assets
+function getClientAssetSuffixCode(ctx: PluginContextAdapter): string {
+  const token = getClientAssetToken(ctx.adapterOutput.config)
+  return `globalThis.NEXT_CLIENT_ASSET_SUFFIX = ${JSON.stringify(token && `?dpl=${token}`)};`
+}
+
 /**
  * Bundle edge-runtime middleware from adapter output assets.
  * Same concatenation pattern as standalone but using adapter asset paths.
@@ -107,7 +114,7 @@ async function copyEdgeMiddlewareDependenciesFromAdapter(
   const shimPath = join(edgeRuntimeDir, 'shim/edge.js')
   const shim = await readFile(shimPath, 'utf8')
 
-  const parts = [shim]
+  const parts = [shim, getClientAssetSuffixCode(ctx)]
   const env = middlewareOutput.config?.env
   if (env) {
     for (const [key, value] of Object.entries(env)) {
@@ -195,7 +202,7 @@ async function copyNodeMiddlewareDependenciesFromAdapter(
   const shimPath = join(edgeRuntimeDir, 'shim/node.js')
   const shim = await readFile(shimPath, 'utf8')
 
-  const parts = [shim]
+  const parts = [shim, getClientAssetSuffixCode(ctx)]
 
   // Collect all asset files — keys are relative to repoRoot, values are absolute paths
   const files: Array<{ relPath: string; absPath: string }> = []

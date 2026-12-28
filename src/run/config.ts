@@ -71,6 +71,8 @@ export type AdapterManifest = Pick<AdapterBuildCompleteContext, 'buildId'> & {
       bundled?: true
     })[]
   }
+  // deployment id for the asset URLs Next.js renders, empty when they have none (getClientAssetToken)
+  clientAssetToken: string
   // app dir inside the handler, relative to the handler root (outputs' filePaths are relative to that root)
   relativeAppDir: string
   // `public/` files: the CDN serves them, but routing needs to know they exist (see getPublicPathnames)
