@@ -128,6 +128,14 @@ export default async (
       },
     })
 
+    // Node.js reports `writableFinished: true` by the time `finish` is emitted, but
+    // @fastly/http-compute-js emits it synchronously in `.end()` while still reporting `false`.
+    // Next.js >=16.6.0-canary.38 checks it after `.end()` to decide if it has to wait for `finish`,
+    // so without this it would wait forever for an event that was already emitted.
+    res.once('finish', () => {
+      Object.defineProperty(res, 'writableFinished', { value: true, configurable: true })
+    })
+
     disableFaultyTransferEncodingHandling(res as unknown as ComputeJsOutgoingMessage)
     const publicUrl = getRewritePublicUrl(request, nextConfig.basePath) ?? new URL(request.url)
     lockInitURL(req, publicUrl.href)
