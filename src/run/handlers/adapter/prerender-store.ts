@@ -185,6 +185,11 @@ async function regeneratePrerenderGroup(
   return blob
 }
 
+// nothing stored, and an error where the response should be
+function isFailedRender(blob: PrerenderGroupBlob, variant: PrerenderOutput): boolean {
+  return blob.revalidate === 0 && (blob.variants[variant.pathname]?.status ?? 500) >= 500
+}
+
 function getStoredCache(
   blob: PrerenderGroupBlob,
   stored: PrerenderGroupBlob['variants'][string],
@@ -255,6 +260,7 @@ export async function servePrerenderGroup(
   // cache-adapter.cts likewise).
   let blob = await store.get<PrerenderGroupBlob>(groupKey, 'prerenderGroup.get')
   let nextCache: 'HIT' | 'STALE' | 'MISS' = 'HIT'
+  let previousBlob: PrerenderGroupBlob | undefined
 
   if (onDemand) {
     if (onDemand.onlyGenerated && !blob) {
@@ -278,6 +284,7 @@ export async function servePrerenderGroup(
     const expired = tags.expired || (blob.expire !== undefined && age > blob.expire)
     const stale = tags.stale || (blob.revalidate !== false && age > blob.revalidate)
     if (expired || (stale && isBackgroundRevalidationRequest(request))) {
+      previousBlob = blob
       blob = null
     } else if (stale) {
       nextCache = 'STALE'
@@ -386,6 +393,12 @@ export async function servePrerenderGroup(
   if (!blob?.variants[variant.pathname]) {
     nextCache = 'MISS'
     blob = await regeneratePrerenderGroup(groupKey, group, params, args)
+    // Like Vercel, keep the page that worked when it can't be regenerated (`next start` answers
+    // 500). It's sent as stale, so the next request tries again.
+    if (previousBlob?.variants[variant.pathname] && isFailedRender(blob, variant)) {
+      nextCache = 'STALE'
+      blob = previousBlob
+    }
   }
   const stored = blob.variants[variant.pathname]
   if (!stored) {
