@@ -31,8 +31,16 @@ const expectNotFoundRegardlessOfAuth = async (baseUrl: string, paths: string[]) 
       for (const headers of [{}, { cookie: 'auth=1' }]) {
         const response = await fetchRaw(baseUrl, path, { method, headers })
         const label = `${method} ${path}${'cookie' in headers ? ' (authorized)' : ''}`
-        expect(response.status, `${label} should not be found`).toBe(404)
-        expect(await response.text(), label).not.toContain('SECRET')
+        const body = await response.text()
+        if (process.env.NETLIFY_NEXT_EXPERIMENTAL_ADAPTER && path.startsWith('/_next/data/')) {
+          // adapter mode answers data requests no page matched with an empty JSON when there is
+          // middleware, like Vercel (see `isUnmatchedNextDataRequest`)
+          expect(response.status, label).toBe(200)
+          expect(body, label).toBe('{}')
+        } else {
+          expect(response.status, `${label} should not be found`).toBe(404)
+        }
+        expect(body, label).not.toContain('SECRET')
       }
     }
   }

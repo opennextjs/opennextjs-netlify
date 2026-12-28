@@ -344,6 +344,7 @@ if (nextVersionSatisfies('>=16.0.0-alpha.0')) {
               },
             )
             const headers3 = response3?.headers() || {}
+            // a revalidated cached copy is reported as 200 too
             expect(response3?.status()).toBe(200)
             expect(headers3?.['x-nextjs-cache']).toBeUndefined()
 

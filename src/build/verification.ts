@@ -46,7 +46,8 @@ export function verifyPublishDir(ctx: PluginContext) {
         'Your publish directory does not contain expected Next.js build output. Please check your build settings',
       )
     }
-    if (!existsSync(ctx.standaloneRootDir)) {
+    // In adapter mode, standalone output may not exist — skip that check
+    if (!ctx.hasAdapter() && !existsSync(ctx.standaloneRootDir)) {
       ctx.failBuild(
         `Your publish directory does not contain expected Next.js build output. Please make sure you are using Next.js version (${SUPPORTED_NEXT_VERSIONS})`,
       )
@@ -86,6 +87,30 @@ export async function verifyAdvancedAPIRoutes(ctx: PluginContext) {
   if (unsupportedAPIRoutes.length !== 0) {
     ctx.failBuild(
       `@netlify/plugin-nextjs@5 does not support advanced API routes. The following API routes should be migrated to Netlify background or scheduled functions:\n${unsupportedAPIRoutes.map((apiRouteConfig) => ` - ${apiRouteConfig.apiRoute} (type: "${apiRouteConfig.config.type}")`).join('\n')}\n\nRefer to https://ntl.fyi/next-scheduled-bg-function-migration as migration example.`,
+    )
+  }
+}
+
+// the `next` version our types come from may not know the Go runtime yet
+const isGo = ({ runtime }: { runtime: string }) => runtime === 'go'
+
+/** Go route handlers run in the server function (run/handlers/adapter/go-server.ts), Proxy can't. */
+export function verifyGoOutputs(ctx: PluginContext) {
+  if (!ctx.adapterOutput) {
+    return
+  }
+  const { appRoutes, middleware } = ctx.adapterOutput.outputs
+
+  if (middleware && isGo(middleware)) {
+    ctx.failBuild(
+      '@netlify/plugin-nextjs does not support Next.js Proxy written in Go (proxy.go). Please rewrite it in JavaScript or TypeScript.',
+    )
+  }
+
+  // Next can't cross-compile them
+  if (appRoutes.some(isGo) && process.platform !== 'linux') {
+    console.warn(
+      `Go route handlers were compiled for ${process.platform} and will not run when deployed. Build on Netlify, or on Linux, to deploy them.`,
     )
   }
 }

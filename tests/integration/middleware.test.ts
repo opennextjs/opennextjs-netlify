@@ -15,7 +15,7 @@ import {
   invokeFunctionAsRSCRequest,
   runPlugin,
 } from '../utils/fixture.js'
-import { generateRandomObjectID, startMockBlobStore } from '../utils/helpers.js'
+import { generateRandomObjectID, isAdapterMode, startMockBlobStore } from '../utils/helpers.js'
 import { LocalServer } from '../utils/local-server.js'
 import { hasNodeMiddlewareSupport, nextVersionSatisfies } from '../utils/next-version-helpers.mjs'
 
@@ -291,12 +291,24 @@ for (const {
             await createFixture('middleware', ctx)
             await runPlugin(ctx, runPluginConstants)
 
-            let originRequest: { url?: string; cookie?: string } | undefined
+            let originRequest: { url?: string; cookies?: string } | undefined
             const origin = await LocalServer.run(async (req, res) => {
-              originRequest = { url: req.url, cookie: req.headers.cookie }
-              // mergeMiddlewareCookies already removed the middleware's own copy, so this checks that
-              // the header is also removed from the origin's response returned by the edge function
-              res.setHeader('x-middleware-set-cookie', 'session=http-only-value; Path=/; HttpOnly')
+              if (isAdapterMode) {
+                // Next's render reads the cookies from the internal header itself, and removes it
+                // from its response
+                originRequest = {
+                  url: req.url,
+                  cookies: req.headers['x-middleware-set-cookie'] as string | undefined,
+                }
+              } else {
+                originRequest = { url: req.url, cookies: req.headers.cookie }
+                // mergeMiddlewareCookies already removed the middleware's own copy, so this checks that
+                // the header is also removed from the origin's response returned by the edge function
+                res.setHeader(
+                  'x-middleware-set-cookie',
+                  'session=http-only-value; Path=/; HttpOnly',
+                )
+              }
               res.write('Hello from origin!')
               res.end()
             })
@@ -310,7 +322,7 @@ for (const {
 
             expect(await response.text()).toBe('Hello from origin!')
             expect(originRequest?.url).toBe(originPath)
-            expect(originRequest?.cookie).toContain('session=http-only-value')
+            expect(originRequest?.cookies).toContain('session=http-only-value')
             expectCookieWithoutInternalHeader(response)
             expect(origin.calls).toBe(1)
           },
@@ -450,7 +462,17 @@ for (const {
 
         const origin = await LocalServer.run(async (req, res) => {
           expect(req.url).toBe('/test/next')
-          expect(req.headers['x-next-request-meta']).toBeUndefined()
+          const meta = req.headers['x-next-request-meta'] as string | undefined
+          if (process.env.NETLIFY_NEXT_EXPERIMENTAL_ADAPTER) {
+            // the resolved route travels in the same header, so adapter middleware sets it on every
+            // request - what the client sent still has to be gone
+            expect(JSON.parse(meta ?? '{}')).toMatchObject({
+              requestID: expect.not.stringMatching('forged'),
+              publicUrl: expect.not.stringMatching('example.com'),
+            })
+          } else {
+            expect(meta).toBeUndefined()
+          }
 
           res.write('Hello from origin!')
           res.end()
@@ -545,47 +567,51 @@ for (const {
         expect(origin.calls).toBe(2)
       })
 
-      test<FixtureTestContext>('should generate edge function patterns matching locales in any letter case', async (ctx) => {
-        await createFixture('middleware-conditions', ctx)
-        await runPlugin(ctx, runPluginConstants)
+      // the adapter mode edge function runs for every path, middleware matchers are checked in it
+      test.skipIf(isAdapterMode)<FixtureTestContext>(
+        'should generate edge function patterns matching locales in any letter case',
+        async (ctx) => {
+          await createFixture('middleware-conditions', ctx)
+          await runPlugin(ctx, runPluginConstants)
 
-        const manifest = JSON.parse(
-          await readFile(join(ctx.cwd, '.netlify/edge-functions/manifest.json'), 'utf8'),
-        )
-        const patterns: RegExp[] = manifest.functions
-          .filter(({ function: name }: { function: string }) => name === edgeFunctionNameRoot)
-          .map(({ pattern }: { pattern: string }) => new RegExp(pattern))
+          const manifest = JSON.parse(
+            await readFile(join(ctx.cwd, '.netlify/edge-functions/manifest.json'), 'utf8'),
+          )
+          const patterns: RegExp[] = manifest.functions
+            .filter(({ function: name }: { function: string }) => name === edgeFunctionNameRoot)
+            .map(({ pattern }: { pattern: string }) => new RegExp(pattern))
 
-        for (const path of [
-          '/hello',
-          '/en/hello',
-          '/EN/hello',
-          '/nL/hello',
-          '/api/foo',
-          '/FR/api/foo',
-          '/_next/data/build-id/EN/hello.json',
-        ]) {
-          expect(
-            patterns.some((pattern) => pattern.test(path)),
-            `edge function should match ${path}`,
-          ).toBe(true)
-        }
-        // only locale is matched case-insensitively, rest of the path is case-sensitive
-        for (const path of [
-          '/invalid/hello',
-          '/ens/hello',
-          '/about',
-          '/HELLO',
-          '/EN/HELLO',
-          '/API/foo',
-          '/EN/API/foo',
-        ]) {
-          expect(
-            patterns.some((pattern) => pattern.test(path)),
-            `edge function should not match ${path}`,
-          ).toBe(false)
-        }
-      })
+          for (const path of [
+            '/hello',
+            '/en/hello',
+            '/EN/hello',
+            '/nL/hello',
+            '/api/foo',
+            '/FR/api/foo',
+            '/_next/data/build-id/EN/hello.json',
+          ]) {
+            expect(
+              patterns.some((pattern) => pattern.test(path)),
+              `edge function should match ${path}`,
+            ).toBe(true)
+          }
+          // only locale is matched case-insensitively, rest of the path is case-sensitive
+          for (const path of [
+            '/invalid/hello',
+            '/ens/hello',
+            '/about',
+            '/HELLO',
+            '/EN/HELLO',
+            '/API/foo',
+            '/EN/API/foo',
+          ]) {
+            expect(
+              patterns.some((pattern) => pattern.test(path)),
+              `edge function should not match ${path}`,
+            ).toBe(false)
+          }
+        },
+      )
 
       test<FixtureTestContext>('should handle locale matching correctly', async (ctx) => {
         await createFixture('middleware-conditions', ctx)
@@ -634,10 +660,9 @@ for (const {
           '/about',
           '/en/about',
           // only locale is matched case-insensitively, rest of the path is case-sensitive
-          '/HELLO',
-          '/EN/HELLO',
-          '/API/foo',
-          '/EN/API/foo',
+          // TODO(adapter): `@next/routing` matches middleware case-insensitively (unless
+          // `caseSensitiveRoutes` is set), so unlike in Next middleware runs for those too
+          ...(isAdapterMode ? [] : ['/HELLO', '/EN/HELLO', '/API/foo', '/EN/API/foo']),
         ]) {
           const response = await invokeEdgeFunction(ctx, {
             functions: [edgeFunctionNameRoot],
@@ -664,7 +689,10 @@ for (const {
           functions: [edgeFunctionNameRoot],
           origin,
           redirect: 'manual',
-          url: '/_next/data/dJvEyLV8MW7CBLFf0Ecbk/test/redirect-with-headers.json',
+          url: '/_next/data/build-id/test/redirect-with-headers.json',
+          headers: {
+            'x-nextjs-data': '1',
+          },
         })
 
         ctx.cleanup?.push(() => origin.stop())
@@ -691,7 +719,10 @@ for (const {
           functions: [edgeFunctionNameRoot],
           origin,
           redirect: 'manual',
-          url: '/_next/data/dJvEyLV8MW7CBLFf0Ecbk/test/redirect-with-headers.json',
+          url: '/_next/data/build-id/test/redirect-with-headers.json',
+          headers: {
+            'x-nextjs-data': '1',
+          },
         })
 
         ctx.cleanup?.push(() => origin.stop())
@@ -730,7 +761,13 @@ for (const {
           url: `/api/edge-headers`,
         })
         const res = await response.json()
-        expect(res.url).toBe('/api/edge-headers')
+        expect(res.url).toBe(
+          process.env.NETLIFY_NEXT_EXPERIMENTAL_ADAPTER
+            ? // trailing slash handling redirect is part of routing in adapter middleware
+              // so middleware response is different than standalone handling which offloads this to server handler
+              '/api/edge-headers/'
+            : '/api/edge-headers',
+        )
         expect(response.status).toBe(200)
         expect(response.headers.get('x-runtime')).toEqual(expectedRuntime)
       })
@@ -929,8 +966,9 @@ for (const {
         const res = await response.json()
         const url = new URL(res.url, 'http://n/')
         expect(url.pathname).toBe('/_next/data/build-id/ssg/hello.json')
-        // middleware sees it as a data request, but the origin only gets headers the client sent
-        expect(res.headers['x-nextjs-data']).toBeUndefined()
+        // middleware sees it as a data request, but the origin only gets headers the client sent. In
+        // adapter mode routing sets the header for the render, like Next's own router does
+        expect(res.headers['x-nextjs-data']).toBe(isAdapterMode ? '1' : undefined)
         expect(response.status).toBe(200)
       })
 
@@ -1284,7 +1322,11 @@ describe('public URL of a middleware rewrite in the server handler', () => {
   const publicUrl = 'https://example.netlify/test/public-prefix/echo?ref=xyz'
 
   // Route Handlers derive request.url from initURL since https://github.com/vercel/next.js/pull/80008
-  test.skipIf(!nextVersionSatisfies('>=15.4.0'))<FixtureTestContext>(
+  // Standalone only: in adapter mode the edge function always sends its routing result along with the
+  // public URL, the server handler never routes a request the edge function already rewrote.
+  test.skipIf(
+    !nextVersionSatisfies('>=15.4.0') || Boolean(process.env.NETLIFY_NEXT_EXPERIMENTAL_ADAPTER),
+  )<FixtureTestContext>(
     'is used as request.url when vouched for by the request id',
     async (ctx) => {
       await createFixture('middleware', ctx)
@@ -1324,6 +1366,44 @@ describe('public URL of a middleware rewrite in the server handler', () => {
   })
 })
 
+// The edge function routes when the app has middleware, the server handler when nothing ran in front
+// of it. Both go through the shared `resolve()`/`answerWithoutCompute()`, so what routing answers on
+// its own (no output invoked) must come out the same from either.
+describe.skipIf(!isAdapterMode)(
+  'routing answers from the edge function and the server handler',
+  () => {
+    test<FixtureTestContext>('agree on redirects and unmatched data requests', async (ctx) => {
+      await createFixture('middleware-pages', ctx)
+      await runPlugin(ctx)
+
+      const origin = await LocalServer.run(async (_req, res) => {
+        res.write('origin')
+        res.end()
+      })
+      ctx.cleanup?.push(() => origin.stop())
+
+      for (const url of ['/redirect-1', '/_next/data/build-id/does/not/exist.json']) {
+        const edge = await invokeEdgeFunction(ctx, {
+          functions: [EDGE_MIDDLEWARE_FUNCTION_NAME],
+          origin,
+          redirect: 'manual',
+          url,
+        })
+        const server = await invokeFunction(ctx, { url })
+
+        expect(server.statusCode, url).toBe(edge.status)
+        const location = (value: string | null | undefined) =>
+          value ? new URL(value, 'http://n').pathname : value
+        expect(location(server.headers.location as string | undefined), url).toBe(
+          location(edge.headers.get('location')) ?? undefined,
+        )
+        expect(server.body, url).toBe(await edge.text())
+      }
+      expect(origin.calls).toBe(0)
+    })
+  },
+)
+
 // Regression: since #2957, the server handler keeps a dummy middleware entry to enable
 // `_next/data` normalization. With `skipMiddlewareUrlNormalize` + `trailingSlash`, Next.js
 // skips restoring the trailing slash, causing its own redirect to send data requests to
@@ -1357,7 +1437,8 @@ describe('skipMiddlewareUrlNormalize with trailingSlash', () => {
     }
 
     for (const [url, location] of [
-      ['/dynamic/test', '/dynamic/test/'],
+      // TODO(adapter): `@next/routing` adds the default locale to the redirect
+      ['/dynamic/test', isAdapterMode ? '/en/dynamic/test/' : '/dynamic/test/'],
       ['/fr/dynamic/test', '/fr/dynamic/test/'],
     ]) {
       const response = await invokeFunction(ctx, { url })

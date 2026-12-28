@@ -29,9 +29,26 @@ export function generateRegexFromPattern(
 export const setImageConfig = async (ctx: PluginContext): Promise<void> => {
   const {
     images: { domains, remotePatterns, path: imageEndpointPath, loader: imageLoader },
+    basePath,
   } = await ctx.buildConfig
   if (imageLoader !== 'default') {
     return
+  }
+
+  // `images.path` is where next/image points, Next.js serves its image endpoint at `/_next/image`
+  // either way. In standalone mode the server handler answers that one.
+  const defaultEndpointPath = `${basePath ?? ''}/_next/image`
+  if (ctx.adapterOutput && imageEndpointPath !== defaultEndpointPath) {
+    ctx.netlifyConfig.redirects.push(
+      {
+        from: defaultEndpointPath,
+        // eslint-disable-next-line id-length
+        query: { url: ':url', w: ':width', q: ':quality' },
+        to: '/.netlify/images?url=:url&w=:width&q=:quality',
+        status: 200,
+      },
+      { from: defaultEndpointPath, to: '/.netlify/images', status: 200 },
+    )
   }
 
   ctx.netlifyConfig.redirects.push(
