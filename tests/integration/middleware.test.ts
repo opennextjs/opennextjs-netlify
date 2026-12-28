@@ -291,12 +291,25 @@ for (const {
             await createFixture('middleware', ctx)
             await runPlugin(ctx, runPluginConstants)
 
-            let originRequest: { url?: string; cookie?: string } | undefined
+            const isAdapterMode = Boolean(process.env.NETLIFY_NEXT_EXPERIMENTAL_ADAPTER)
+            let originRequest: { url?: string; cookies?: string } | undefined
             const origin = await LocalServer.run(async (req, res) => {
-              originRequest = { url: req.url, cookie: req.headers.cookie }
-              // mergeMiddlewareCookies already removed the middleware's own copy, so this checks that
-              // the header is also removed from the origin's response returned by the edge function
-              res.setHeader('x-middleware-set-cookie', 'session=http-only-value; Path=/; HttpOnly')
+              if (isAdapterMode) {
+                // Next's render reads the cookies from the internal header itself, and removes it
+                // from its response
+                originRequest = {
+                  url: req.url,
+                  cookies: req.headers['x-middleware-set-cookie'] as string | undefined,
+                }
+              } else {
+                originRequest = { url: req.url, cookies: req.headers.cookie }
+                // mergeMiddlewareCookies already removed the middleware's own copy, so this checks that
+                // the header is also removed from the origin's response returned by the edge function
+                res.setHeader(
+                  'x-middleware-set-cookie',
+                  'session=http-only-value; Path=/; HttpOnly',
+                )
+              }
               res.write('Hello from origin!')
               res.end()
             })
@@ -310,7 +323,7 @@ for (const {
 
             expect(await response.text()).toBe('Hello from origin!')
             expect(originRequest?.url).toBe(originPath)
-            expect(originRequest?.cookie).toContain('session=http-only-value')
+            expect(originRequest?.cookies).toContain('session=http-only-value')
             expectCookieWithoutInternalHeader(response)
             expect(origin.calls).toBe(1)
           },

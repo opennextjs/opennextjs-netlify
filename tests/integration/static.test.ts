@@ -69,7 +69,10 @@ test<FixtureTestContext>('requesting a non existing page route that needs to be 
     [
       '/fallback-true/[slug]',
       '/fallback-true/prerendered',
-      decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
+      // prerender groups are keyed by the output's pathname as is
+      isAdapterMode
+        ? '/index/account'
+        : decodeBlobKeyToRoute(encodeBlobKeyForRoute({ route: '/index/account', kind: 'PAGES' })),
       '/products/prerendered',
       '/products/プリレンダリング',
       '/products/事前レンダリング,test',

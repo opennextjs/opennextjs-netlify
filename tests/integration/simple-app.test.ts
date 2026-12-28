@@ -439,12 +439,18 @@ test<FixtureTestContext>('cacheable route handler is cached on cdn (revalidate=1
 })
 
 describe('CDN cache headers for 404 responses', () => {
-  test<FixtureTestContext>('non-existing page (no matching route) is not cached', async (ctx) => {
+  test<FixtureTestContext>('non-existing page (no matching route)', async (ctx) => {
     await createFixture('simple', ctx)
     await runPlugin(ctx)
 
     const response = await invokeFunction(ctx, { url: '/non-existing' })
     expect(response.statusCode).toBe(404)
+    if (isAdapterMode) {
+      // adapter mode deliberately keeps the prerendered not-found page's own cache headers, so
+      // every bot probe doesn't invoke the function (see `finalize.ts`)
+      expect(response.headers['netlify-cdn-cache-control']).toBe('s-maxage=31536000, durable')
+      return
+    }
     // https://github.com/vercel/next.js/pull/66674 made changes to returned cache-control header,
     // before that 404 page would have `private` directive, after that (14.2.4 and canary.24) it
     // would not ... and then https://github.com/vercel/next.js/pull/69802 changed it back again
