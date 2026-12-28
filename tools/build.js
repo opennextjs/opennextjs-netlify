@@ -30,26 +30,19 @@ const adapterEdgeAndSharedRuntimeEntryPointsEsm = await glob(adapterEdgeAndShare
   ignore: ['**/*.test.ts'],
 })
 
-// this shim is needed for cjs modules that are imported in ESM :(
-// explicitly use var as it might be already defined in some cases
+// these shims are needed for cjs modules that are imported in ESM :(
+// explicitly use var as it might be already defined in some cases. No top-level await: Node can't
+// `require()` a module that has it, and a CommonJS next.config.js may do that with the adapter
 const bannerRequireShim = `
-var require = await (async () => {
-  var { createRequire } = await import("node:module");
-  return createRequire(import.meta.url);
-})();
+import { createRequire as __banner_createRequire } from "node:module";
+var require = __banner_createRequire(import.meta.url);
 `
 
-// this shim is needed for some cjs modules that are imported in ESM :(
-// explicitly use var as it might be already defined in some cases
 const bannerDirnameShim = `
-var __filename = await (async () => {
-  const { fileURLToPath: __banner_fileURLToPath } = await import("node:url");
-  return __banner_fileURLToPath(import.meta.url);
-})();
-var __dirname = await (async () => {
-  const { dirname: __banner_dirname } = await import("node:path");
-  return __banner_dirname(__filename);
-})();
+import { fileURLToPath as __banner_fileURLToPath } from "node:url";
+import { dirname as __banner_dirname } from "node:path";
+var __filename = __banner_fileURLToPath(import.meta.url);
+var __dirname = __banner_dirname(__filename);
 `
 
 /**
