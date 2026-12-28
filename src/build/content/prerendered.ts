@@ -515,10 +515,12 @@ type PrerenderOutput = PluginContextAdapter['adapterOutput']['outputs']['prerend
 
 /**
  * The group's page (or route handler) output, not one of its `.rsc`, segment or `_next/data`
- * variants. Next classifies it (`routeType`), except for the per-locale copies of an i18n build.
+ * variants. `routeType` alone doesn't tell them apart: Next classifies a page's full route `.rsc` as
+ * well, and leaves the per-locale copies of an i18n build unclassified. Only a route handler is
+ * always its group's entry, whatever its pathname ends with.
  */
 export const isGroupEntry = (output: PrerenderOutput, ctx: PluginContextAdapter) => {
-  if (output.routeType !== undefined) {
+  if (output.routeType === 'route') {
     return true
   }
   const { rsc } = ctx.adapterOutput.routing
