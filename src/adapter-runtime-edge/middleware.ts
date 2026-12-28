@@ -41,6 +41,9 @@ import {
 import type { ResolveRoutesResult, RoutingConfig } from '../adapter-runtime-shared/next-routing.js'
 // import { AdapterBuildCompleteContext } from '../adapter/adapter-output.js'
 
+// the one internal header `responseToMiddlewareResult` leaves on middleware's response. Any other
+// `x-middleware-*` header still there was set by the app and goes to the client, as in Next.
+const INTERNAL_REWRITE_HEADER = 'x-middleware-rewrite'
 const REWRITE_HEADERS = new Set(['x-nextjs-rewritten-path', 'x-nextjs-rewritten-query'])
 
 // an edge entry's `edgeRuntime.handlerExport` (Next's adapter docs, "Invoking entrypoints")
@@ -181,8 +184,10 @@ async function runNextRoutingUntraced(
       middlewareResponseHeaders = middlewareResult.responseHeaders
 
       if (middlewareResult.bodySent) {
-        // Store for later use if middleware sent a body response
-        middlewareResponse = rawResponse
+        // Store for later use if middleware sent a body response, without the internal header that
+        // mirrors the cookies it set: scripts can read it, unlike an HttpOnly `set-cookie`
+        middlewareResponse = new Response(rawResponse.body, rawResponse)
+        middlewareResponse.headers.delete('x-middleware-set-cookie')
       }
 
       return middlewareResult
@@ -215,7 +220,7 @@ async function runNextRoutingUntraced(
     }
     const headers = new Headers(response.headers)
     for (const [key, value] of middlewareResponseHeaders.entries()) {
-      if (key.toLowerCase().startsWith('x-middleware-')) {
+      if (key.toLowerCase() === INTERNAL_REWRITE_HEADER) {
         continue
       }
       // iteration yields each cookie on its own, so `set` would keep only the last one
@@ -409,7 +414,7 @@ function canHandOff(
     return false
   }
   for (const key of middlewareResponseHeaders?.keys() ?? []) {
-    if (!key.toLowerCase().startsWith('x-middleware-')) {
+    if (key.toLowerCase() !== INTERNAL_REWRITE_HEADER) {
       return false
     }
   }
