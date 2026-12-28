@@ -279,7 +279,7 @@ async function runNextRoutingUntraced(
   // after middleware, which can match the image endpoint too
   if (
     routingConfig.images &&
-    url.pathname === routingConfig.images.path &&
+    routingConfig.images.paths.includes(url.pathname) &&
     !resolution.resolvedPathname
   ) {
     const imageError = getImageRequestError(url, routingConfig.images)

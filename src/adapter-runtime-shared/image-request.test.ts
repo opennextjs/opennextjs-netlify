@@ -4,7 +4,7 @@ import { expect, test } from 'vitest'
 import { getImageRequestError, type ImageRules } from './image-request.js'
 
 const rules: ImageRules = {
-  path: '/_next/image',
+  paths: ['/_next/image'],
   widths: [64, 640],
   qualities: [75],
   localPatterns: [{ pathname: makeRe('/allowed/**', { dot: true }).source, search: '' }],

@@ -12,6 +12,7 @@ type ImageCDNTestContext = TestContext & {
 describe('Image CDN', () => {
   beforeEach<ImageCDNTestContext>((ctx) => {
     ctx.pluginContext = new PluginContext({
+      constants: { PUBLISH_DIR: '.next' },
       netlifyConfig: {
         redirects: [],
       },
@@ -103,6 +104,28 @@ describe('Image CDN', () => {
       ]),
     )
   })
+
+  test.each([
+    [undefined, []],
+    [{}, ['/base/_next/image', '/base/_next/image']],
+  ])(
+    'serves the default endpoint next to a custom images.path in adapter mode only (%o)',
+    async (adapterOutput, expected) => {
+      const ctx = new PluginContext({
+        netlifyConfig: { redirects: [] },
+      } as unknown as NetlifyPluginOptions)
+      ctx._requiredServerFiles = {
+        config: { basePath: '/base', images: { path: '/media/image', loader: 'default' } },
+      } as unknown as RequiredServerFilesManifest
+      Object.defineProperty(ctx, 'adapterOutput', { value: adapterOutput })
+
+      await setImageConfig(ctx)
+
+      const from = ctx.netlifyConfig.redirects.map((redirect) => redirect.from)
+      expect(from.filter((path) => path?.endsWith('/_next/image'))).toEqual(expected)
+      expect(from).toContain('/media/image')
+    },
+  )
 })
 
 const allows = (pattern: string, url: string, options?: { port?: string; search?: string }) =>

@@ -374,16 +374,16 @@ export async function getRoutingConfig(ctx: PluginContextAdapter): Promise<Routi
             publishedPath !== pathname && !isStatusPagePathname(pathname, config),
         ),
     ),
-    images: getImageRules(config.images),
+    images: getImageRules(config),
   }
 }
 
-function getImageRules(images: AdapterBuildCompleteContext['config']['images']) {
+function getImageRules({ images, basePath }: AdapterBuildCompleteContext['config']) {
   if (images?.loader !== 'default' || images.unoptimized) {
     return
   }
   return {
-    path: images.path,
+    paths: [images.path, `${basePath ?? ''}/_next/image`],
     widths: [...images.deviceSizes, ...images.imageSizes],
     qualities: images.qualities,
     localPatterns: images.localPatterns?.map(({ pathname, search }) => ({

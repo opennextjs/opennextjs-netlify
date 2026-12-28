@@ -1,6 +1,7 @@
 /** The app's `images` config, as far as it restricts what the image endpoint serves. */
 export type ImageRules = {
-  path: string
+  // `images.path` and the default endpoint, which works next to it
+  paths: string[]
   widths: number[]
   qualities?: number[]
   // `pathname` is the source of the pattern's regular expression
