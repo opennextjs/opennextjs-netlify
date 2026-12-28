@@ -49,7 +49,6 @@ const nextEnv =
 setFetchBeforeNextPatchedIt(globalThis.fetch)
 // configure globals that Next.js make use of before we start importing any Next.js code
 // as some globals are consumed at import time
-// adapter mode needs a Next.js with CacheHandlerV2 (>=15.3.0-canary.13), see MIN_NEXT_VERSION
 configureUseCacheHandlers()
 // minimal mode only caches `FETCH` entries through the incremental cache. Same as Vercel: the
 // handler is the global `FetchCache` (see configureUseCacheHandlers for why not a config path), so

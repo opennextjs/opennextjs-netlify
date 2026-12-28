@@ -6,11 +6,10 @@ import { satisfies } from 'semver'
 
 import { ADAPTER_OUTPUT_FILE } from './adapter-output.js'
 
-// TODO(adapter): this is just a version I am using for now
-// if adapter API won't change - this can stay as-is, otherwise version will be bumped
-// to ensure we only support most recent Adapters API version while it's experimental to avoid
-// having to support multiple versions of the API at the same time.
-const MIN_NEXT_VERSION = '16.3.0'
+// Adapter mode targets next@canary and won't be released with support for older versions (those keep
+// using standalone mode). Bump this whenever we start relying on a newer canary, instead of
+// supporting several versions of the adapter output.
+const MIN_NEXT_VERSION = '16.6.0-canary.38'
 
 const adapter: NextAdapter = {
   name: 'Netlify',

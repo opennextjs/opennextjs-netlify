@@ -132,8 +132,7 @@ export const copyNextServerCodeFromAdapter = async (ctx: PluginContextAdapter): 
       }
     }
 
-    // Next traces only per-route prerender manifests since 16.6.0-canary.x
-    // (https://github.com/vercel/next.js/pull/102670), but our cache handler and the edge runtime
+    // Next only traces per-route prerender manifests, but our cache handler and the edge runtime
     // sandbox aren't tied to a route and read the global one.
     const prerenderManifestPath = join(ctx.adapterOutput.distDir, 'prerender-manifest.json')
     allAssets.set(
