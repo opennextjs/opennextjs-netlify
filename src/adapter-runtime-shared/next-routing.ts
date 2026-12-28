@@ -220,6 +220,20 @@ function getNextDataMatchedPath(
   return pathname
 }
 
+/**
+ * Sets a header from routing or middleware on a response. They win over what the response has, except
+ * for `Link`: a render adds its preloads to the ones already set, so both are kept.
+ */
+export function setRoutingHeader(headers: Headers, key: string, value: string): void {
+  const existing = key.toLowerCase() === 'link' ? headers.get(key) : null
+  if (!existing) {
+    headers.set(key, value)
+    // the server handler and the edge function both apply the routing rules' headers
+  } else if (!`, ${existing}, `.includes(`, ${value}, `)) {
+    headers.set(key, `${value}, ${existing}`)
+  }
+}
+
 export function applyResolutionToResponse(
   {
     request,
@@ -260,7 +274,7 @@ export function applyResolutionToResponse(
         // skip echoing request headers back in response
         continue
       }
-      headers.set(key, value)
+      setRoutingHeader(headers, key, value)
     }
   }
 

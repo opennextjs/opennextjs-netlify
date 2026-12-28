@@ -36,6 +36,7 @@ import {
   resolve,
   responseToMiddlewareResult,
   serializeResolution,
+  setRoutingHeader,
   stripInternalRequestHeaders,
   withFlightVary,
 } from '../adapter-runtime-shared/next-routing.js'
@@ -234,7 +235,7 @@ async function runNextRoutingUntraced(
       const resolvedValue = REWRITE_HEADERS.has(key.toLowerCase())
         ? resolution.resolvedHeaders?.get(key)
         : undefined
-      headers.set(key, resolvedValue ?? value)
+      setRoutingHeader(headers, key, resolvedValue ?? value)
     }
     return new Response(response.body, {
       status: response.status,
