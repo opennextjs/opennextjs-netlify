@@ -147,10 +147,19 @@ export const copyStaticAssets = async (ctx: PluginContext): Promise<void> => {
             }
             await mkdir(dirname(dest), { recursive: true })
             await cp(src, dest)
-            const configHeaders = Object.assign(
+            let configHeaders = Object.assign(
               {},
               ...headerRoutes.map((route) => matchHeaderRoute(route, output.pathname) ?? {}),
             ) as Record<string, string>
+            // hashed assets keep the Cache-Control from setHeadersConfig, a rule for a more specific
+            // path would win over it
+            if (output.pathname.startsWith(`${basePath}/_next/static/`)) {
+              configHeaders = Object.fromEntries(
+                Object.entries(configHeaders).filter(
+                  ([name]) => name.toLowerCase() !== 'cache-control',
+                ),
+              )
+            }
 
             if (!filePath.endsWith('.body')) {
               if (Object.keys(configHeaders).length !== 0) {
