@@ -15,6 +15,13 @@ import { writeEdgeManifest } from './edge.js'
 
 type MiddlewareOutput = AdapterOutput['MIDDLEWARE']
 
+// a string literal for generated code: JSON doesn't escape everything that is special there
+const toStringLiteral = (value: string): string =>
+  JSON.stringify(value).replace(
+    /[<>/\u2028\u2029]/g,
+    (character) => `\\u${character.codePointAt(0)?.toString(16).padStart(4, '0')}`,
+  )
+
 const ADAPTER_MIDDLEWARE_FUNCTION_NAME = 'adapter-middleware'
 
 /**
@@ -242,7 +249,7 @@ async function copyNodeMiddlewareDependenciesFromAdapter(
   // registered relative to this file
   const relativeProjectDir = relative(ctx.adapterOutput.repoRoot, ctx.adapterOutput.projectDir)
   parts.push(
-    `process.cwd = () => decodeURIComponent(new URL(${JSON.stringify(relativeProjectDir ? `./${relativeProjectDir}/` : './')}, import.meta.url).pathname).replace(/\\/$/, '');`,
+    `process.cwd = () => decodeURIComponent(new URL(${toStringLiteral(relativeProjectDir ? `./${relativeProjectDir}/` : './')}, import.meta.url).pathname).replace(/\\/$/, '');`,
     `registerCJSModules(import.meta.url, virtualModules, virtualSymlinks);
 
     const require = createRequire(import.meta.url);

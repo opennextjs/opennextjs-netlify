@@ -320,9 +320,10 @@ export async function answerWithoutCompute(
   if (resolution.middlewareResponded && middlewareResponse) {
     // `next.config` headers apply to it too, but middleware ran after them, so its own win
     const response = apply(middlewareResponse)
-    for (const key of new Set(middlewareResponse.headers.keys())) {
+    for (const [key, value] of middlewareResponse.headers.entries()) {
+      // `apply` kept every cookie, and `set` would keep only the last one
       if (key !== 'set-cookie') {
-        response.headers.set(key, middlewareResponse.headers.get(key)!)
+        response.headers.set(key, value)
       }
     }
     return response
