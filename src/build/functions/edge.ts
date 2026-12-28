@@ -338,7 +338,19 @@ const copyHandlerDependenciesForNodeMiddleware = async (ctx: PluginContext) => {
 
     const require = createRequire(import.meta.url);
     const middlewareEntrypoint = "${join(commonPrefix, entry)}"
-    const handlerMod = await require("./" + middlewareEntrypoint);
+
+    const NativeResponse = globalThis.Response;
+    let handlerMod;
+    try {
+      handlerMod = await require("./" + middlewareEntrypoint);
+    } finally {
+      // Next.js >=16.6.0-canary.35 replaces globalThis.Response with a lazy lookalike.
+      // Deno.serve (Deno >=2.3.2) reads internal state it doesn't have and crashes.
+      // Restore even if loading throws, so the error response can still be sent.
+      if (typeof Deno !== 'undefined' && globalThis.Response !== NativeResponse) {
+        globalThis.Response = NativeResponse;
+      }
+    }
     const handler = handlerMod.default || handlerMod;
 
     export default handler

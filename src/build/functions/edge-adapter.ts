@@ -247,7 +247,17 @@ async function copyNodeMiddlewareDependenciesFromAdapter(
 
     const require = createRequire(import.meta.url);
     // middleware with top-level await compiles to a module whose require() returns a Promise
-    const handlerMod = await require("./${middlewareOutput.filePath}");
+    const NativeResponse = globalThis.Response;
+    let handlerMod;
+    try {
+      handlerMod = await require("./${middlewareOutput.filePath}");
+    } finally {
+      // Next.js >=16.6.0-canary.35 replaces globalThis.Response with a lookalike that crashes
+      // Deno.serve, see copyHandlerDependenciesForNodeMiddleware in edge.ts
+      if (typeof Deno !== 'undefined' && globalThis.Response !== NativeResponse) {
+        globalThis.Response = NativeResponse;
+      }
+    }
     const handler = handlerMod.handler;
 
     export default handler
